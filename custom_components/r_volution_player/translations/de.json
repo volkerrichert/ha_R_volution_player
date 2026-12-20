@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "R_volution-Player einrichten",
-        "description": "Gib die IP-Adresse oder den Hostnamen des Players ein.",
+        "description": "Gib die IP-Adresse oder den Hostnamen des Players ein. Der Player muss eingeschaltet sein. Drücke vor dem Fortfahren die Home-Taste auf seiner Fernbedienung, sonst meldet er nicht alle Daten, die die Integration braucht.",
         "data": {
           "host": "Host"
         },
@@ -13,7 +13,7 @@
       },
       "reconfigure": {
         "title": "Adresse des Players ändern",
-        "description": "Gib die neue IP-Adresse oder den Hostnamen des Players ein.",
+        "description": "Gib die neue IP-Adresse oder den neuen Hostnamen des Players ein. Der Player muss eingeschaltet sein. Drücke vor dem Fortfahren die Home-Taste auf seiner Fernbedienung, sonst meldet er nicht alle Daten, die die Integration braucht.",
         "data": {
           "host": "Host"
         },
@@ -23,7 +23,8 @@
       }
     },
     "error": {
-      "cannot_connect": "Verbindung fehlgeschlagen"
+      "cannot_connect": "Verbindung fehlgeschlagen",
+      "player_not_ready": "Der Player hat nicht alle Daten gemeldet, die die Integration braucht. Das tut er erst, nachdem die Home-Taste auf seiner Fernbedienung gedrückt wurde, auch direkt nach dem Einschalten. Drücke die Home-Taste und versuche es erneut."
     },
     "abort": {
       "already_configured": "Gerät ist bereits eingerichtet",
@@ -51,7 +52,8 @@
     "error": {
       "cannot_connect": "Verbindung fehlgeschlagen",
       "invalid_auth": "Ungültige Anmeldedaten",
-      "incomplete_credentials": "Fülle E-Mail, Passwort und API-Schlüssel aus oder lass alle drei leer."
+      "incomplete_credentials": "Fülle E-Mail, Passwort und API-Schlüssel aus oder lass alle drei leer.",
+      "certificate_changed": "Das Zertifikat des R_volution-Sammlungsservers hat sich geändert. Aktualisiere die Integration; bis dahin ist die Sammlung nicht verfügbar."
     }
   },
   "entity": {
@@ -61,6 +63,78 @@
       },
       "media_info_synopsis": {
         "name": "Inhalt"
+      },
+      "media_type": {
+        "name": "Art",
+        "state": {
+          "movie": "Film",
+          "episode": "Folge"
+        }
+      },
+      "series": {
+        "name": "Serie"
+      },
+      "season": {
+        "name": "Staffel"
+      },
+      "episode": {
+        "name": "Folge"
+      },
+      "release_date": {
+        "name": "Erscheinungsdatum"
+      },
+      "rating": {
+        "name": "Bewertung"
+      },
+      "directors": {
+        "name": "Regie"
+      },
+      "actors": {
+        "name": "Darsteller"
+      },
+      "video_resolution": {
+        "name": "Videoauflösung"
+      },
+      "video_codec": {
+        "name": "Videocodec"
+      },
+      "hdr": {
+        "name": "HDR-Format"
+      },
+      "frame_rate": {
+        "name": "Bildrate"
+      },
+      "audio_track": {
+        "name": "Tonspur"
+      },
+      "bitrate": {
+        "name": "Bitrate"
+      },
+      "file_name": {
+        "name": "Datei"
+      },
+      "duration": {
+        "name": "Länge"
+      },
+      "position": {
+        "name": "Position"
+      },
+      "remaining": {
+        "name": "Restzeit"
+      },
+      "progress": {
+        "name": "Fortschritt"
+      },
+      "end_time": {
+        "name": "Endzeit"
+      }
+    },
+    "select": {
+      "subtitles": {
+        "name": "Untertitel",
+        "state": {
+          "off": "Aus"
+        }
       }
     }
   },
@@ -76,6 +150,18 @@
     },
     "unsupported_media_type": {
       "message": "Nicht unterstützter Medientyp: {media_type}"
+    },
+    "start_video_failed": {
+      "message": "Der Player konnte das Video nicht starten: {error}"
+    },
+    "unknown_audio_track": {
+      "message": "Unbekannte Tonspur: {option}"
+    },
+    "unknown_subtitle_track": {
+      "message": "Unbekannte Untertitelspur: {option}"
+    },
+    "select_track_failed": {
+      "message": "Der Player hat den Spurwechsel nicht angenommen."
     }
   },
   "common": {
@@ -112,5 +198,11 @@
     "collections": "Sammlungen",
     "movies": "Filme",
     "tv_shows": "TV-Serien"
+  },
+  "issues": {
+    "collection_certificate_changed": {
+      "title": "Zertifikat des R_volution-Sammlungsservers geändert",
+      "description": "Der R_volution-Sammlungsserver hat ein anderes Zertifikat vorgelegt als das, dem diese Integration vertraut. Die Verbindung wurde deshalb aus Sicherheitsgründen abgelehnt. Der Player {name} funktioniert weiter, die Sammlung lässt sich aber erst wieder durchsuchen, wenn eine aktualisierte Version der Integration installiert ist."
+    }
   }
 }

@@ -5,6 +5,7 @@ for the R_volution Player integration in Home Assistant.
 """
 
 import logging
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -18,14 +19,29 @@ from homeassistant.const import (
     CONF_HOST,
     CONF_PASSWORD,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import RVideoClient, RVolutionCollectionClient, RVolutionPlayerClient
+from .api import (
+    CollectionCertificateError,
+    RVideoClient,
+    RVolutionCollectionClient,
+    RVolutionPlayerClient,
+)
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+# Seconds to wait for R_Video to report a media started via Home Assistant.
+EXPECTED_MEDIA_TIMEOUT = 120
+
+
+def _normalize_media_id(media_id: str | None) -> str | None:
+    """Return a media id without dashes and in lower case, for comparisons."""
+    return media_id.replace("-", "").lower() if media_id else None
 
 
 class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -63,18 +79,50 @@ class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         self.api = RVolutionPlayerClient(self.host)
         self.collection_client = (
-            RVolutionCollectionClient(self._email, self._password, self._apiKey)
+            RVolutionCollectionClient(
+                self._email,
+                self._password,
+                self._apiKey,
+                async_get_clientsession(hass),
+                self._async_certificate_mismatch,
+            )
             if self._email and self._password and self._apiKey
             else None
         )
         self.rvideo_client = RVideoClient(self.host)
 
         self.media_info: dict[str, Any] = {}
+        self._expected_media_id: str | None = None
+        self._expected_media_until: float = 0.0
+        self.media_pending: bool = False
         self.player_running: bool = False
+
+    @property
+    def _certificate_issue_id(self) -> str:
+        return f"collection_certificate_{self.config_entry.entry_id}"
+
+    @callback
+    def _async_certificate_mismatch(self) -> None:
+        """Raise a repair issue when the collection server certificate changed."""
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._certificate_issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="collection_certificate_changed",
+            translation_placeholders={"name": self.config_entry.title},
+        )
 
     async def _async_setup(self) -> None:
         if self.collection_client:
-            await self.collection_client.async_auth()
+            try:
+                await self.collection_client.async_auth()
+            except CollectionCertificateError:
+                # Keep the player working; only the collection is unavailable.
+                self.collection_client = None
+            else:
+                ir.async_delete_issue(self.hass, DOMAIN, self._certificate_issue_id)
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from the R_volution Player API."""
@@ -85,11 +133,18 @@ class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             self.player_running = (data.get("android_app_active", "0") == "1")
 
+            if self._expected_media_id and time.monotonic() > self._expected_media_until:
+                self._expected_media_id = None
+                self.media_pending = False
+
             if data.get("player_state", None) == "file_playback":
-                if current_url != data.get("playback_url", None):
-                    self.media_info = await self.rvideo_client.async_get_media_info()
+                self.media_info = await self._async_get_media_info(
+                    url_changed=current_url != data.get("playback_url", None)
+                )
             else:
                 self.media_info = {}
+                # Still waiting for a media started via Home Assistant to begin.
+                self.media_pending = self._expected_media_id is not None
 
             if self._attr_device_info is None:
                 self._attr_device_info = DeviceInfo(
@@ -104,6 +159,52 @@ class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:
             _LOGGER.error("Error fetching player data: %s", err)
             raise UpdateFailed(f"Error fetching player data: {err}")
+
+    async def _async_get_media_info(self, url_changed: bool) -> dict[str, Any]:
+        """Fetch the playing media from R_Video, hiding a stale answer.
+
+        R_Video takes a moment to report a newly started media and meanwhile
+        still reports the previous one. Polling on every update corrects the
+        title by itself; until then, an answer that is known to be stale is
+        replaced by an empty one so the previous title is not shown.
+        """
+        previous_id = self.media_info.get("Id")
+        media_info = await self.rvideo_client.async_get_media_info()
+        media_id = media_info.get("Id")
+
+        if self._expected_media_id:
+            # Started via Home Assistant: wait until R_Video reports the started
+            # media. Its ids carry dashes, the browse ids don't.
+            if _normalize_media_id(media_id) != self._expected_media_id:
+                _LOGGER.debug(
+                    "Waiting for R_Video to report media %s, still reports %s",
+                    self._expected_media_id,
+                    media_id,
+                )
+                self.media_pending = True
+                return {}
+            _LOGGER.debug(
+                "R_Video reports media %s (started: %s)", media_id, self._expected_media_id
+            )
+            self._expected_media_id = None
+        elif url_changed and previous_id and media_id == previous_id:
+            # Started on the player: a different file, but still the old media.
+            self.media_pending = True
+            return {}
+        self.media_pending = False
+        return media_info
+
+    def cancel_expected_media(self) -> None:
+        """Stop waiting for a media that failed to start."""
+        self._expected_media_id = None
+        self.media_pending = False
+
+    def expect_media(self, media_id: str) -> None:
+        """Note the media that is about to be started."""
+        self._expected_media_id = _normalize_media_id(media_id)
+        self._expected_media_until = time.monotonic() + EXPECTED_MEDIA_TIMEOUT
+        self.media_info = {}
+        self.media_pending = True
 
     @property
     def device_info(self) -> DeviceInfo:

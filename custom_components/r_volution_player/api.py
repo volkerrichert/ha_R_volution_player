@@ -1,12 +1,18 @@
 """API class for communication with the R Volution Player via HTTP."""
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import aiohttp
 import async_timeout
+from yarl import URL
 
-from .const import IR_CODES, MAX_COLLECTION_MODULES_RETRIES
+from .const import (
+    COLLECTION_API_CERT_SHA256,
+    IR_CODES,
+    MAX_COLLECTION_MODULES_RETRIES,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -286,6 +292,10 @@ class RVolutionPlayerClient:
             return False
 
 
+class CollectionCertificateError(Exception):
+    """The collection API server presented a certificate other than the pinned one."""
+
+
 class RVolutionCollectionClient:
     """Class for communication with the R Volution Collection via HTTP."""
 
@@ -294,27 +304,65 @@ class RVolutionCollectionClient:
         username: str,
         password: str,
         apiKey: str,
-        session: aiohttp.ClientSession | None = None,
+        session: aiohttp.ClientSession,
+        on_certificate_mismatch: Callable[[], None] | None = None,
     ):
-        """Initialize the API client."""
+        """Initialize the API client.
+
+        The session is Home Assistant's shared client session
+        (``async_get_clientsession(hass)``); it is not owned or closed here.
+        """
         self._username = username
         self._password = password
         self._apiKey = apiKey
-        self._session: aiohttp.ClientSession | None = session if session else None
+        self._session = session
+        self._base_url: str | None = None
+        self._ssl = aiohttp.Fingerprint(
+            bytes.fromhex(COLLECTION_API_CERT_SHA256.replace(":", ""))
+        )
+        self._on_certificate_mismatch = on_certificate_mismatch
+        self._certificate_mismatch_reported = False
+
+    @property
+    def ssl(self) -> aiohttp.Fingerprint:
+        """Return the pinned certificate to use for requests to the API server."""
+        return self._ssl
+
+    def handle_error(self, err: BaseException) -> bool:
+        """Report a changed server certificate once; return True if err is one."""
+        if not isinstance(err, aiohttp.ServerFingerprintMismatch):
+            return False
+        if not self._certificate_mismatch_reported:
+            self._certificate_mismatch_reported = True
+            _LOGGER.error(
+                "The certificate of the R_volution collection server %s has changed "
+                "(SHA-256 %s, expected %s). The collection is unavailable until "
+                "the integration is updated",
+                err.host,
+                err.got.hex(),
+                err.expected.hex(),
+            )
+            if self._on_certificate_mismatch:
+                self._on_certificate_mismatch()
+        return True
 
     async def async_auth(self):
         """Authenticate with the R Volution Collection API."""
 
         session = await self.async_get_session()
-        response = await session.post(
-            "Auth",
-            json={
-                "Email": self._username,
-                "Password": self._password,
-                "ApiKey": self._apiKey,
-            },
-            ssl=False,
-        )
+        try:
+            response = await session.post(
+                self._url("Auth"),
+                json={
+                    "Email": self._username,
+                    "Password": self._password,
+                    "ApiKey": self._apiKey,
+                },
+                ssl=self._ssl,
+            )
+        except aiohttp.ServerFingerprintMismatch as err:
+            self.handle_error(err)
+            raise CollectionCertificateError from err
 
         result = await response.json()
         self._auth_key = result.get("Key", None)
@@ -357,7 +405,7 @@ class RVolutionCollectionClient:
                 count += 1
                 with async_timeout.timeout(30):
                     response = await session.post(
-                        "Modules",
+                        self._url("Modules"),
                         json={
                             "AuthKey": self._auth_key,
                             "Collection": collection_id,
@@ -367,13 +415,15 @@ class RVolutionCollectionClient:
                             "IsModePlayer": True,
                             "IsFavouriteScenesAvailable": True
                         },
-                        ssl=False,
+                        ssl=self._ssl,
                     )
                 if (response.status == 200):
                     modules = (await response.json()).get("Modules", None)
                     # Filter modules: only keep those that are not disabled and not legacy
 
             except Exception as err:
+                if self.handle_error(err):
+                    break
                 _LOGGER.warning(
                     "Error fetching collection modules (attempt %d/%d): %s",
                     count, MAX_COLLECTION_MODULES_RETRIES, err,
@@ -399,7 +449,7 @@ class RVolutionCollectionClient:
         try:
             with async_timeout.timeout(10):
                 response = await session.post(
-                    "Menu",
+                    self._url("Menu"),
                     json={
                         "AuthKey": self._auth_key,
                         "Collection": collection_id,
@@ -409,13 +459,14 @@ class RVolutionCollectionClient:
                         "IsParentalControlActive": False,
                         "ApiKey": self._apiKey,
                     },
-                    ssl=False,
+                    ssl=self._ssl,
                 )
 
             decoded: dict[str, Any] = await response.json()
             return decoded.get("Menu", None)
         except Exception as err:
-            _LOGGER.error("Error retrieving menu %s: %s", name, err)
+            if not self.handle_error(err):
+                _LOGGER.error("Error retrieving menu %s: %s", name, err)
             return None
 
     async def async_get_items(
@@ -427,7 +478,7 @@ class RVolutionCollectionClient:
         try:
             with async_timeout.timeout(10):
                 response = await session.post(
-                    "Menu",
+                    self._url("Menu"),
                     json={
                         "AuthKey": self._auth_key,
                         "Collection": collection_id,
@@ -436,13 +487,14 @@ class RVolutionCollectionClient:
                         "IsParentalControlActive": False,
                         "ApiKey": self._apiKey,
                     },
-                    ssl=False,
+                    ssl=self._ssl,
                 )
 
             decoded: dict[str, Any] = await response.json()
             return decoded.get("Menu", None)
         except (TimeoutError, aiohttp.ClientError) as err:
-            _LOGGER.error("Error retrieving items %s: %s", id, err)
+            if not self.handle_error(err):
+                _LOGGER.error("Error retrieving items %s: %s", id, err)
             return None
 
     async def async_get_category(
@@ -454,7 +506,7 @@ class RVolutionCollectionClient:
         try:
             with async_timeout.timeout(10):
                 response = await session.post(
-                    "Menu",
+                    self._url("Menu"),
                     json={
                         "AuthKey": self._auth_key,
                         "Collection": collection_id,
@@ -463,31 +515,31 @@ class RVolutionCollectionClient:
                         "IsParentalControlActive": False,
                         "ApiKey": self._apiKey,
                     },
-                    ssl=False,
+                    ssl=self._ssl,
                 )
 
             decoded: dict[str, Any] = await response.json()
             return decoded.get("Menu", None)
         except (TimeoutError, aiohttp.ClientError) as err:
-            _LOGGER.error("Error retrieving items %s: %s", id, err)
+            if not self.handle_error(err):
+                _LOGGER.error("Error retrieving items %s: %s", id, err)
             return None
 
 
+    def _url(self, path: str) -> str:
+        """Build an absolute URL for an endpoint relative to the API base URL."""
+        return str(URL(self._base_url).join(URL(path)))
+
     async def async_get_session(self) -> aiohttp.ClientSession:
-        """Get or create an aiohttp session."""
-        if self._session is None:
+        """Return the session, resolving the API base URL on first use."""
+        if self._base_url is None:
             try:
-                async with (
-                    aiohttp.ClientSession() as session,
-                    session.get(
-                        "https://rvolutiontoolsapi.azurewebsites.net/Swagger/GetApiEndPoint",
-                        verify_ssl=False,
-                    ) as resp,
-                ):
+                async with self._session.get(
+                    "https://rvolutiontoolsapi.azurewebsites.net/Swagger/GetApiEndPoint",
+                ) as resp:
+                    resp.raise_for_status()
                     result = await resp.json()
                     self._base_url = result["ApiUrl"]
-                    await session.close()
-                    self._session = aiohttp.ClientSession(base_url=self._base_url)
             except (TimeoutError, aiohttp.ClientError) as err:
                 _LOGGER.error("Error getting base url: %s", err)
                 raise ValueError(f"Error getting base url: {err}") from err
@@ -509,20 +561,15 @@ class RVolutionCollectionClient:
                         "password": self._password,
                         "apiKey": self._apiKey,
                     },
-                    ssl=False,
+                    ssl=self._ssl,
                 )
                 response.raise_for_status()
                 return await response.json()
 
         except (TimeoutError, aiohttp.ClientError) as err:
-            _LOGGER.error("Error retrieving collection: %s", err)
+            if not self.handle_error(err):
+                _LOGGER.error("Error retrieving collection: %s", err)
             return {}
-
-    async def close(self) -> None:
-        """Close the session."""
-        if self._session:
-            await self._session.close()
-            self._session = None
 
 class RVideoClient:
     """Class for communication with the R Volution Video API."""
@@ -592,6 +639,10 @@ class RVideoClient:
 
         except (TimeoutError) as err:
             raise err
+        except aiohttp.ServerDisconnectedError:
+            # R_Video often drops the connection while it switches to the new
+            # media; the request has been received and the media usually starts.
+            _LOGGER.debug("R_Video closed the connection after StartVideo for %s", media_id)
         except ( aiohttp.ClientError) as err:
             _LOGGER.error("Error starting video client: %s", err)
             raise ValueError(f"Error starting video client: {err}") from err
