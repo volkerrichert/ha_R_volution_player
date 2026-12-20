@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The collection client and image downloads use Home Assistant's shared HTTP
   session.
 - Brand icons moved to `custom_components/r_volution_player/brand/`.
+- Development requirement: ruff updated to `>=0.17.6`.
 
 ### Fixed
 
@@ -70,6 +71,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## Earlier versions
 
 See the [GitHub releases](https://github.com/volkerrichert/ha_r_volution_player/releases)
-for versions up to 0.1.0.
+for versions up to 0.1.1.
 
-[0.2.0]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.1.0...v0.2.0
+[0.2.0]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.1.1...v0.2.0
