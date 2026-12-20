@@ -3,14 +3,13 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-import ssl
 from collections.abc import Awaitable, Callable, Coroutine
-from contextlib import suppress
 from http import HTTPStatus
 from typing import Any, Concatenate
 
 import aiofiles
-import async_timeout
+import aiohttp
+from yarl import URL
 
 import homeassistant
 from homeassistant.components import media_source
@@ -30,6 +29,7 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.config_entries import ConfigEntry, ConfigEntryError
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -38,13 +38,24 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 from .const import AFTER_REQUEST_SLEEP, DOMAIN, DEFAULT_COLLECTION_MENU
 from .coordinator import RVolutionCoordinator
+from .tracks import AUDIO, get_tracks, selected_track
 
 _LOGGER = logging.getLogger(__name__)
+
+CDN_HOST = "cdn.rvolution.com"
+
+
+def _https_cdn_url(url: str | None) -> str | None:
+    """Use HTTPS for R_volution CDN images; R_Video reports them as http://."""
+    if url and URL(url).scheme == "http" and URL(url).host == CDN_HOST:
+        return str(URL(url).with_scheme("https"))
+    return url
+
 
 # Timeout and delay constants
 TIMEOUT_IMAGE_FETCH = 10  # Seconds to wait for image fetch
 DELAY_BEFORE_VIDEO_START = 1  # Seconds to wait before starting video
-DELAY_BEFORE_RETRY = 2  # Seconds to wait before retry after error
+TIMEOUT_PLAYBACK_STOP = 10  # Seconds to wait for the player to stop playback
 MAX_SEARCH_RESULTS = 50  # Maximum number of search results to return
 
 # Playback state string values
@@ -183,6 +194,8 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
         self._attr_media_title = None
         self._attr_media_content_id = None
         self._attr_media_image_url = None
+        self._media_image_urls = []
+        self._audio_tracks = {}
         self._attr_media_episode = None
         self._attr_media_series_title = None
         self._attr_media_season = None
@@ -205,8 +218,15 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
 
         # Update media metadata
         self._attr_media_title = media_info.get("Title", None)
-        self._attr_media_image_url = media_info.get(
-            "BackgroundUrl", media_info.get("PosterUrl", None)
+        # Not every media has a background image on the CDN; the poster is the
+        # fallback (see async_get_media_image).
+        self._media_image_urls = [
+            url
+            for key in ("BackgroundUrl", "PosterUrl")
+            if (url := _https_cdn_url(media_info.get(key)))
+        ]
+        self._attr_media_image_url = (
+            self._media_image_urls[0] if self._media_image_urls else None
         )
         self._attr_media_episode = media_info.get("Episode", None)
         self._attr_media_series_title = media_info.get("TvShowName", None)
@@ -222,44 +242,10 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
             self._attr_media_content_type = None
 
     def _update_sound_modes(self, data: dict) -> None:
-        """Update sound mode list and current sound mode from audio tracks."""
-        if not (
-            (technical_info := self.coordinator.media_info.get("TechnicalInfo", None))
-            and (audio_tracks := technical_info.get("AudioTrackTechnicalInfos", None))
-            and isinstance(audio_tracks, list)
-            and len(audio_tracks) > 0
-            and data.get("audio_track").isdigit()
-        ):
-            self._attr_sound_mode_list = None
-            self._attr_sound_mode = None
-            return
-
-        # Create sound mode list from available audio tracks
-        sound_modes = []
-        for track in audio_tracks:
-            format_commercial = track.get("FormatCommercial", "")
-            language = track.get("Language", "")
-
-            # Create a combined string: "FormatCommercial (Language)"
-            if format_commercial and language:
-                sound_mode = f"{format_commercial} ({language})"
-            elif format_commercial:
-                sound_mode = format_commercial
-            elif language:
-                sound_mode = language
-            else:
-                sound_mode = f"Track {track.get('Index', 'Unknown')}"
-
-            sound_modes.append(sound_mode)
-
-        self._attr_sound_mode_list = sound_modes if sound_modes else None
-
-        # Set current sound mode based on active audio track
-        if sound_modes:
-            self._attr_sound_mode = sound_modes[int(data.get("audio_track"))]
-        else:
-            self._attr_sound_mode_list = None
-            self._attr_sound_mode = None
+        """Offer the audio tracks of the playing file as sound modes."""
+        self._audio_tracks = get_tracks(data, AUDIO)
+        self._attr_sound_mode_list = list(self._audio_tracks) or None
+        self._attr_sound_mode = selected_track(data, AUDIO)
 
     def _update_playback_controls(self, data: dict) -> None:
             """Update playback control attributes (shuffle, repeat, volume, mute)."""
@@ -342,6 +328,12 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
 
         player_state = data.get("player_state", None)
         playback_state = data.get("playback_state", None)
+        if self.coordinator.media_pending and player_state in (
+            PLAYER_STATE_NAVIGATOR,
+            PLAYER_STATE_FILE_PLAYBACK,
+        ):
+            # A media is starting, but R_Video doesn't report it yet.
+            return MediaPlayerState.BUFFERING
         if player_state == PLAYER_STATE_NAVIGATOR:
             return MediaPlayerState.IDLE
         elif player_state == PLAYER_STATE_FILE_PLAYBACK:
@@ -385,41 +377,58 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
                         return None, None
                 case _:
                     content = await self._async_fetch_image(
-                        f"{self._collection_client._base_url}Picture?AuthKey={self.coordinator.collection_client._auth_key}&Collection={media_content_id}&Hash={media_image_id}&ApiKey={self.coordinator.apiKey}"
+                        f"{self._collection_client._base_url}Picture?AuthKey={self.coordinator.collection_client._auth_key}&Collection={media_content_id}&Hash={media_image_id}&ApiKey={self.coordinator.apiKey}",
+                        ssl=self._collection_client.ssl,
                     )
         except Exception as e:
-            _LOGGER.error("Error fetching browse image: %s", e)
+            if not (self._collection_client and self._collection_client.handle_error(e)):
+                _LOGGER.error("Error fetching browse image: %s", e)
             return None, None
 
         return content
 
-    async def _async_fetch_image(self, url: str) -> tuple[bytes | None, str | None]:
+    async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
+        """Fetch the background image, or the poster if there is no background."""
+        urls = getattr(self, "_media_image_urls", [])
+        for index, url in enumerate(urls):
+            content, content_type = await self._async_fetch_image(
+                url, log_failure=index == len(urls) - 1
+            )
+            if content is not None:
+                return content, content_type
+        return None, None
+
+    async def _async_fetch_image(
+        self,
+        url: str,
+        ssl: aiohttp.Fingerprint | bool = True,
+        log_failure: bool = True,
+    ) -> tuple[bytes | None, str | None]:
         """Retrieve an image.
 
-        R_volution uses self-signed / wrong certificates, thus we need to use an empty
-        SSLContext to bypass validation errors if url starts with https.
-
-        THX to "thecode" using a similar approach for WebOS TV:
+        ``ssl`` is only overridden for the collection API server, whose
+        certificate is pinned (see COLLECTION_API_CERT_SHA256).
         """
-        content = None
-        ssl_context = None
-        if url.startswith("https"):
-            ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            ssl_context.check_hostname = False
-            ssl_context.verify_mode = ssl.CERT_NONE
-
         websession = async_get_clientsession(self.hass)
-        with suppress(asyncio.TimeoutError), async_timeout.timeout(TIMEOUT_IMAGE_FETCH):
-            response = await websession.get(url, ssl=ssl_context)
-            if response.status == HTTPStatus.OK:
-                content = await response.read()
-                content_type = response.content_type
+        try:
+            async with asyncio.timeout(TIMEOUT_IMAGE_FETCH):
+                response = await websession.get(url, ssl=ssl)
+                if response.status == HTTPStatus.OK:
+                    return await response.read(), response.content_type
+                reason = f"HTTP {response.status}"
+        except TimeoutError:
+            reason = "timeout"
+        except aiohttp.ClientError as err:
+            reason = type(err).__name__
 
-        if content is None:
-            _LOGGER.warning("Error retrieving proxied image from %s", url)
-            return None, None
-
-        return content, content_type
+        # Log without the query string: it carries AuthKey and ApiKey.
+        _LOGGER.log(
+            logging.WARNING if log_failure else logging.DEBUG,
+            "Error retrieving proxied image from %s (%s)",
+            URL(url).with_query(None),
+            reason,
+        )
+        return None, None
 
     async def async_search_media(
             self,
@@ -473,7 +482,12 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
                     return await self._async_get_browse_media_collection(
                         media_content_id
                     )
-                case MediaType.CHANNEL | MediaType.TVSHOW | MediaType.SEASON:
+                case (
+                    MediaType.CHANNEL
+                    | MediaType.TVSHOW
+                    | MediaType.SEASON
+                    | MediaType.PLAYLIST
+                ):
                     # Assuming media_content_id is in the format "collection_id/media_id"
                     action, collection_id, media_id = media_content_id.split("/", 2)
                     return await self._async_get_browse_media_menu(
@@ -776,18 +790,40 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
         # Implement this method if your player supports playing specific media
         _, _, mediaId = media_id.split("/", 2)
         if mediaId:
-            self.media_content_id = media_id
+            self._attr_media_content_id = media_id
+            self.coordinator.expect_media(mediaId)
             if self.coordinator.data.get("player_state", None) == PLAYER_STATE_FILE_PLAYBACK:
                 await self._api.async_stop()
+                await self._async_wait_for_playback_end()
             try:
                 await asyncio.sleep(DELAY_BEFORE_VIDEO_START)
                 await self._rvideo_client.async_start_video(mediaId)
-            except TimeoutError as e:
-                _LOGGER.error("Error starting video: %s", e)
-                ### R_Video seems to be busy, try again after a short delay
-                await self._api.async_home()
-                await asyncio.sleep(DELAY_BEFORE_RETRY)
-                await self._api.async_r_video()
+            except ValueError as err:
+                self.coordinator.cancel_expected_media()
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="start_video_failed",
+                    translation_placeholders={"error": str(err)},
+                ) from err
+            except TimeoutError:
+                # R_Video is busy but has received the request; the media
+                # usually starts a little later. The player shows "buffering"
+                # until R_Video reports it.
+                _LOGGER.warning(
+                    "R_Video did not answer StartVideo for %s in time; "
+                    "the media may still start",
+                    mediaId,
+                )
+
+    async def _async_wait_for_playback_end(self) -> None:
+        """Wait until the player has stopped the current playback."""
+        deadline = asyncio.get_running_loop().time() + TIMEOUT_PLAYBACK_STOP
+        while asyncio.get_running_loop().time() < deadline:
+            status = await self._api.async_update_status()
+            if status.get("player_state") != PLAYER_STATE_FILE_PLAYBACK:
+                return
+            await asyncio.sleep(0.5)
+        _LOGGER.debug("Player still reports playback after stopping it")
 
     ## Media Control Methods ##
     @async_refresh_after
@@ -854,31 +890,15 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
     @async_refresh_after
     async def async_select_sound_mode(self, sound_mode: str) -> None:
         """Select sound mode (audio track)."""
-        if (
-            not self._attr_sound_mode_list
-            or sound_mode not in self._attr_sound_mode_list
-        ):
-            _LOGGER.warning("Sound mode '%s' not available", sound_mode)
-            return
-
-        # Find the index of the selected sound mode
-        sound_mode_index = self._attr_sound_mode_list.index(sound_mode)
-
-        # Get the audio tracks from technical info
-        if (
-            (technical_info := self.coordinator.media_info.get("TechnicalInfo", None))
-            and (audio_tracks := technical_info.get("AudioTrackTechnicalInfos", None))
-            and isinstance(audio_tracks, list)
-            and len(audio_tracks) > sound_mode_index
-        ):
-            track = audio_tracks[sound_mode_index]
-            track_index = track.get("Index", 0)
-
-            # Send audio track selection command to the API
-            # Note: You'll need to implement this method in your API class
-            try:
-                await self._api.async_select_audio_track(track_index)
-                self._attr_sound_mode = sound_mode
-                _LOGGER.info("Selected audio track %d: %s", track_index, sound_mode)
-            except Exception as e:
-                _LOGGER.error("Failed to select audio track %d: %s", track_index, e)
+        if (index := getattr(self, "_audio_tracks", {}).get(sound_mode)) is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_audio_track",
+                translation_placeholders={"option": sound_mode},
+            )
+        if not await self._api.async_select_audio_track(index):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="select_track_failed",
+            )
+        self._attr_sound_mode = sound_mode

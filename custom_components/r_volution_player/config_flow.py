@@ -20,15 +20,20 @@ from homeassistant.const import (
     CONF_HOST,
     CONF_PASSWORD,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
 )
 
-from .api import RVolutionCollectionClient, RVolutionPlayerClient
-from .const import CREDENTIAL_KEYS, DOMAIN, ERROR_CANNOT_CONNECT, IR_CODES
+from .api import (
+    CollectionCertificateError,
+    RVolutionCollectionClient,
+    RVolutionPlayerClient,
+)
+from .const import CREDENTIAL_KEYS, DOMAIN, ERROR_CANNOT_CONNECT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,7 +50,7 @@ CREDENTIALS_SCHEMA = vol.Schema(
             )
         ),
         vol.Optional(CONF_API_KEY): TextSelector(
-            TextSelectorConfig(type=TextSelectorType.TEXT, autocomplete="off")
+            TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
         ),
     }
 )
@@ -63,9 +68,16 @@ async def _async_get_player_status(host: str) -> dict[str, Any] | None:
         await api.close()
 
 
-def _unique_id(status: dict[str, Any]) -> str:
-    """Build the config entry unique id from the player's status."""
-    return f"{status.get('product_id')}-{status['serial_number']}"
+def _unique_id(status: dict[str, Any]) -> str | None:
+    """Build the config entry unique id; None if the player didn't report its serial.
+
+    The player only reports its serial number while its own interface
+    (``navigator``) is shown, not while an Android app such as the launcher is
+    in the foreground.
+    """
+    if not (serial := status.get("serial_number")):
+        return None
+    return f"{status.get('product_id')}-{serial}"
 
 
 class RVolutionPlayerConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -88,11 +100,11 @@ class RVolutionPlayerConfigFlow(ConfigFlow, domain=DOMAIN):
             host = user_input[CONF_HOST]
             if (status := await _async_get_player_status(host)) is None:
                 errors["base"] = ERROR_CANNOT_CONNECT
+            elif (unique_id := _unique_id(status)) is None:
+                errors["base"] = "player_not_ready"
             else:
-                await self.async_set_unique_id(_unique_id(status))
+                await self.async_set_unique_id(unique_id)
                 self._abort_if_unique_id_configured()
-
-                await RVolutionPlayerClient(host)._send_ip_command(IR_CODES["home"])
 
                 return self.async_create_entry(
                     title=status["product_name"],
@@ -121,8 +133,10 @@ class RVolutionPlayerConfigFlow(ConfigFlow, domain=DOMAIN):
             host = user_input[CONF_HOST]
             if (status := await _async_get_player_status(host)) is None:
                 errors["base"] = ERROR_CANNOT_CONNECT
+            elif (unique_id := _unique_id(status)) is None:
+                errors["base"] = "player_not_ready"
             else:
-                await self.async_set_unique_id(_unique_id(status))
+                await self.async_set_unique_id(unique_id)
                 self._abort_if_unique_id_mismatch()
                 return self.async_update_reload_and_abort(
                     entry, data_updates={CONF_HOST: host}
@@ -143,19 +157,24 @@ class RVolutionPlayerConfigFlow(ConfigFlow, domain=DOMAIN):
         return RVolutionOptionsFlowHandler()
 
 
-async def _async_validate_credentials(data: dict[str, Any]) -> str | None:
+async def _async_validate_credentials(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> str | None:
     """Log in to the R_volution collection; return an error key on failure."""
     client = RVolutionCollectionClient(
-        data[CONF_EMAIL], data[CONF_PASSWORD], data[CONF_API_KEY]
+        data[CONF_EMAIL],
+        data[CONF_PASSWORD],
+        data[CONF_API_KEY],
+        async_get_clientsession(hass),
     )
     try:
         if await client.async_auth() is None:
             return "invalid_auth"
+    except CollectionCertificateError:
+        return "certificate_changed"
     except Exception:
         _LOGGER.exception("Error connecting to the R_volution collection")
         return ERROR_CANNOT_CONNECT
-    finally:
-        await client.close()
     return None
 
 
@@ -172,7 +191,7 @@ class RVolutionOptionsFlowHandler(OptionsFlowWithReload):
             credentials = {k: user_input[k] for k in CREDENTIAL_KEYS if user_input.get(k)}
             if credentials and len(credentials) != len(CREDENTIAL_KEYS):
                 errors["base"] = "incomplete_credentials"
-            elif credentials and (error := await _async_validate_credentials(credentials)):
+            elif credentials and (error := await _async_validate_credentials(self.hass, credentials)):
                 errors["base"] = error
             else:
                 return self.async_create_entry(data=credentials)

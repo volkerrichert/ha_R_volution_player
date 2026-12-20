@@ -10,7 +10,12 @@ ATTR_MANUFACTURER: Final = "R_Volution"
 DOMAIN: Final = "r_volution_player"
 DEFAULT_NAME: Final = "R_Volution Player"
 
-PLATFORMS: list[Platform] = [Platform.MEDIA_PLAYER, Platform.REMOTE, Platform.SENSOR]
+PLATFORMS: list[Platform] = [
+    Platform.MEDIA_PLAYER,
+    Platform.REMOTE,
+    Platform.SELECT,
+    Platform.SENSOR,
+]
 
 # Optional R_volution collection credentials, stored in the entry options.
 CREDENTIAL_KEYS: Final = (CONF_EMAIL, CONF_PASSWORD, CONF_API_KEY)
@@ -70,6 +75,16 @@ IR_CODES = {
 ERROR_CANNOT_CONNECT = "cannot_connect"
 
 MAX_COLLECTION_MODULES_RETRIES: Final = 20
+
+# The R_volution collection API server presents a self-signed certificate that
+# is issued for a different host name (CN=rvolution-server-1-0.cloudapp.net), so
+# regular verification cannot succeed. Instead of disabling verification, the
+# exact certificate is pinned by its SHA-256 fingerprint. The certificate expired
+# on 2026-02-05 but is still served; fingerprint pinning does not check expiry.
+COLLECTION_API_CERT_SHA256: Final = (
+    "D7:72:3F:D9:63:CB:36:27:F1:44:24:D2:B6:24:07:74:"
+    "8A:A4:2D:BA:50:7F:1E:C9:D3:4B:14:46:DD:04:DC:26"
+)
 
 AFTER_REQUEST_SLEEP = (
     0.5  # seconds to wait after a request before refreshing the coordinator

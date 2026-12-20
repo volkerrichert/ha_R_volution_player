@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Set up R_volution player",
-        "description": "Enter the IP address or hostname of the player.",
+        "description": "Enter the IP address or hostname of the player. The player must be switched on. Press the Home button on its remote before you continue; otherwise the player doesn't report all the data the integration needs.",
         "data": {
           "host": "Host"
         },
@@ -13,7 +13,7 @@
       },
       "reconfigure": {
         "title": "Change player address",
-        "description": "Enter the new IP address or hostname of the player.",
+        "description": "Enter the new IP address or hostname of the player. The player must be switched on. Press the Home button on its remote before you continue; otherwise the player doesn't report all the data the integration needs.",
         "data": {
           "host": "Host"
         },
@@ -23,7 +23,8 @@
       }
     },
     "error": {
-      "cannot_connect": "Failed to connect"
+      "cannot_connect": "Failed to connect",
+      "player_not_ready": "The player didn't report all the data the integration needs. It only does so after the Home button on its remote has been pressed, also right after switching it on. Press the Home button and try again."
     },
     "abort": {
       "already_configured": "Device is already configured",
@@ -51,7 +52,8 @@
     "error": {
       "cannot_connect": "Failed to connect",
       "invalid_auth": "Invalid authentication",
-      "incomplete_credentials": "Fill in e-mail, password and API key, or leave all three empty."
+      "incomplete_credentials": "Fill in e-mail, password and API key, or leave all three empty.",
+      "certificate_changed": "The certificate of the R_volution collection server has changed. Update the integration; until then the collection is unavailable."
     }
   },
   "entity": {
@@ -61,6 +63,78 @@
       },
       "media_info_synopsis": {
         "name": "Synopsis"
+      },
+      "media_type": {
+        "name": "Media type",
+        "state": {
+          "movie": "Movie",
+          "episode": "Episode"
+        }
+      },
+      "series": {
+        "name": "Series"
+      },
+      "season": {
+        "name": "Season"
+      },
+      "episode": {
+        "name": "Episode"
+      },
+      "release_date": {
+        "name": "Release date"
+      },
+      "rating": {
+        "name": "Rating"
+      },
+      "directors": {
+        "name": "Directors"
+      },
+      "actors": {
+        "name": "Cast"
+      },
+      "video_resolution": {
+        "name": "Video resolution"
+      },
+      "video_codec": {
+        "name": "Video codec"
+      },
+      "hdr": {
+        "name": "HDR format"
+      },
+      "frame_rate": {
+        "name": "Frame rate"
+      },
+      "audio_track": {
+        "name": "Audio track"
+      },
+      "bitrate": {
+        "name": "Bitrate"
+      },
+      "file_name": {
+        "name": "File"
+      },
+      "duration": {
+        "name": "Length"
+      },
+      "position": {
+        "name": "Position"
+      },
+      "remaining": {
+        "name": "Remaining time"
+      },
+      "progress": {
+        "name": "Progress"
+      },
+      "end_time": {
+        "name": "End time"
+      }
+    },
+    "select": {
+      "subtitles": {
+        "name": "Subtitles",
+        "state": {
+          "off": "Off"
+        }
       }
     }
   },
@@ -76,6 +150,18 @@
     },
     "unsupported_media_type": {
       "message": "Unsupported media type: {media_type}"
+    },
+    "start_video_failed": {
+      "message": "The player could not start the video: {error}"
+    },
+    "unknown_audio_track": {
+      "message": "Unknown audio track: {option}"
+    },
+    "unknown_subtitle_track": {
+      "message": "Unknown subtitle track: {option}"
+    },
+    "select_track_failed": {
+      "message": "The player did not accept the track change."
     }
   },
   "common": {
@@ -112,5 +198,11 @@
     "collections": "Collections",
     "movies": "Movies",
     "tv_shows": "TV Shows"
+  },
+  "issues": {
+    "collection_certificate_changed": {
+      "title": "R_volution collection server certificate changed",
+      "description": "The R_volution collection server presented a different certificate than the one this integration trusts, so the connection was refused for security reasons. The player {name} keeps working, but the collection can't be browsed until an updated version of the integration is installed."
+    }
   }
 }
