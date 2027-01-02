@@ -1,0 +1,56 @@
+name: "Tests with the newest Home Assistant"
+
+# Shows early when a new Home Assistant version, betas included, breaks the
+# integration. It does not run for pull requests, so it cannot block one.
+# GitHub runs scheduled workflows only from the default branch (main).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: "Newest Home Assistant"
+    runs-on: "ubuntu-latest"
+    steps:
+        - name: "Checkout the repository"
+          uses: "actions/checkout@v7.0.1"
+
+        - name: "Set up Python"
+          uses: actions/setup-python@v7.1.0
+          with:
+            python-version: "3.14"
+
+        # "b0" allows betas of this package only, not of its dependencies.
+        - name: "Install requirements"
+          run: python3 -m pip install "pytest-homeassistant>=2026.12.0b0" aiofiles
+
+        # pip silently picks an older version if the newest one needs a newer
+        # Python or is not available for testing yet.
+        - name: "Check that this is the newest version"
+          shell: "python3 {0}"
+          run: |
+            import json
+            import sys
+            from importlib.metadata import version
+            from urllib.request import urlopen
+
+            from packaging.version import Version
+
+            with urlopen("https://pypi.org/pypi/homeassistant/json", timeout=30) as response:
+                releases = json.load(response)["releases"]
+            newest = max(
+                Version(release)
+                for release, files in releases.items()
+                if any(not file["yanked"] for file in files)
+            )
+            installed = Version(version("homeassistant"))
+            print(f"Installed: {installed}, newest: {newest}")
+            if installed != newest:
+                sys.exit(f"::error::Home Assistant {installed} was installed, but {newest} is the newest version.")
+
+        - name: "Run"
+          run: python3 -m pytest
