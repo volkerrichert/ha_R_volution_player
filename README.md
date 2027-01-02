@@ -90,6 +90,8 @@ The integration creates these entities for each player:
   sound mode selection, power off, and (with an R_volution account) media
   browsing, searching and playing from your collection. The search looks for
   titles in the opened folder; on the collection itself, it covers all titles.
+  Next and previous skip chapters, for movies and episodes alike; they do not
+  switch to another episode and are only available while something is playing.
 - **Remote:** sends remote control commands to the player (see below).
 - **Sensors:** title and synopsis of the current media.
 
@@ -133,6 +135,8 @@ Notes:
 
 - `play`, `pause` and `play_pause` send the same code (toggle), as do `stop`
   and `return`, `next` and `page_up`, and `prev` and `page_down`.
+- The player ignores `next` and `prev` during playback. To skip chapters, use
+  `media_player.media_next_track` and `media_player.media_previous_track`.
 - The media player entity offers the usual `media_player` actions (for example
   `media_player.media_play_pause` or `media_player.volume_set`); use the
   remote only for buttons that have no such action.
