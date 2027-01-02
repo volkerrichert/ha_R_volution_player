@@ -1,0 +1,11 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+
+[tool.coverage.run]
+source = ["custom_components/r_volution_player"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
