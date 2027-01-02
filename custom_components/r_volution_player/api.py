@@ -317,6 +317,8 @@ class RVolutionCollectionClient:
         self._apiKey = apiKey
         self._session = session
         self._base_url: str | None = None
+        self._collections: dict[str, str] = {}
+        self._modules: dict[str, list[dict[str, Any]] | None] = {}
         self._ssl = aiohttp.Fingerprint(
             bytes.fromhex(COLLECTION_API_CERT_SHA256.replace(":", ""))
         )
