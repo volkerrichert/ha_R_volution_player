@@ -15,10 +15,19 @@ from homeassistant.const import (
     CONF_PASSWORD,
 )
 from homeassistant.util.json import json_loads
-from pytest_homeassistant_custom_component.test_util.aiohttp import (
-    AiohttpClientMockResponse,
-)
 from yarl import URL
+
+try:
+    from pytest_homeassistant.common import MockConfigEntry
+    from pytest_homeassistant.test_util.aiohttp import AiohttpClientMockResponse
+except ModuleNotFoundError:
+    # The predecessor, for Home Assistant versions before pytest-homeassistant.
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        AiohttpClientMockResponse,
+    )
+
+__all__ = ["MockConfigEntry"]  # for the test modules
 
 HOST = "192.0.2.10"  # TEST-NET-1, never routed
 SERIAL = "0000-1111"

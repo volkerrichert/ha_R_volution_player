@@ -8,7 +8,6 @@ from homeassistant.config_entries import ConfigEntryError, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.r_volution_player import (
     async_migrate_entry,
@@ -37,6 +36,7 @@ from .common import (
     UID,
     FakeHttp,
     FakePlayer,
+    MockConfigEntry,
     fingerprint_mismatch,
     raw_reply,
     reply,
