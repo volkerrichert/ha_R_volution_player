@@ -150,3 +150,14 @@ Notes:
 [prereleases-shield]: https://img.shields.io/github/v/release/volkerrichert/ha_R_volution_player?include_prereleases&style=for-the-badge&logo=git
 [releases-shield]: https://img.shields.io/github/v/release/volkerrichert/ha_R_volution_player?style=for-the-badge&logo=homeassistant
 [releases]: https://github.com/volkerrichert/ha_R_volution_player/releases
+
+## Tests
+
+The tests need neither a player nor the R_volution cloud. With Python 3.14 or newer:
+
+```bash
+python3 -m pip install -r requirements_test.txt
+python3 -m pytest --cov
+```
+
+Tests marked `xfail` describe known bugs: they fail as long as the bug exists.
