@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Search** in the media browser and with the `media_player.search_media`
   action. It finds titles in the opened folder or, started on the collection,
   in the whole collection, including the movies inside a movie series.
+- **Next and previous** skip to the next or previous chapter while a movie or
+  episode is playing.
 
 ### Changed
 

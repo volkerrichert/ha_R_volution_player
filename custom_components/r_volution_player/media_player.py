@@ -294,7 +294,7 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
                 int(data.get("playback_volume", "100")) / VOLUME_PERCENTAGE_FACTOR
             )
 
-    def _update_supported_features(self) -> None:
+    def _update_supported_features(self, data: dict) -> None:
         """Calculate and set supported features based on current state."""
         self._attr_supported_features = (
             MediaPlayerEntityFeature.PLAY_MEDIA
@@ -315,7 +315,13 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
         ):
             self._attr_supported_features |= MediaPlayerEntityFeature.BROWSE_MEDIA | MediaPlayerEntityFeature.SEARCH_MEDIA
 
-        # TODO: check how to find next / prev episode for TVShowEpisode
+        # The player skips chapters, which only exist while a file is playing.
+        if data.get("player_state") == PLAYER_STATE_FILE_PLAYBACK:
+            self._attr_supported_features |= (
+                MediaPlayerEntityFeature.NEXT_TRACK
+                | MediaPlayerEntityFeature.PREVIOUS_TRACK
+            )
+
         # Add sound mode selection if audio tracks are available
         if self._attr_sound_mode_list and len(self._attr_sound_mode_list) > 1:
             self._attr_supported_features |= MediaPlayerEntityFeature.SELECT_SOUND_MODE
@@ -331,7 +337,7 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
 
             self._update_playback_controls(data)
             self._attr_state = self._get_player_state(data)
-            self._update_supported_features()
+            self._update_supported_features(data)
         else:
             self._clear_media_attributes()
             self._attr_shuffle = None
@@ -945,12 +951,12 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
 
     @async_refresh_after
     async def async_media_next_track(self) -> None:
-        """Send next track command."""
+        """Skip to the next chapter."""
         await self._api.async_next_track()
 
     @async_refresh_after
     async def async_media_previous_track(self) -> None:
-        """Send previous track command."""
+        """Go back to the start of the chapter, or to the previous one."""
         await self._api.async_previous_track()
 
     ### Volume Control Methods ###

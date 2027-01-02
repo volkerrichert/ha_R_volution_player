@@ -11,7 +11,11 @@ from homeassistant.components.media_player import (
     MediaPlayerEntityFeature,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceNotSupported,
+    ServiceValidationError,
+)
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.r_volution_player.const import DOMAIN, IR_CODES
@@ -221,14 +225,23 @@ async def test_commands(
     assert hass.states.get(entity.entity_id).attributes["volume_level"] == 0.77
 
 
+@pytest.mark.parametrize(
+    ("service", "action"),
+    [("media_next_track", "next"), ("media_previous_track", "prev")],
+)
 async def test_next_and_previous(
-    hass: HomeAssistant, player: FakePlayer, load
+    hass: HomeAssistant, player: FakePlayer, load, service, action
 ) -> None:
-    """Next and previous are implemented, though not offered as features."""
+    """Next and previous are only offered while a file is playing."""
     entity = await load()
-    await entity.async_media_next_track()
-    await entity.async_media_previous_track()
-    assert [c["ir_code"] for c in player.commands] == [IR_CODES["next"], IR_CODES["prev"]]
+    with pytest.raises(ServiceNotSupported):
+        await call(hass, entity, service)
+    assert player.commands == []
+
+    player.status = PLAYING_STATUS
+    await entity.coordinator.async_refresh()
+    await call(hass, entity, service)
+    assert player.commands == [{"cmd": "playback_action", "action": action}]
 
 
 async def test_select_sound_mode_error(
