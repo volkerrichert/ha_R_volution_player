@@ -44,9 +44,10 @@ Marketplace. If you want more control, use the manual installation method.
 ### Marketplace Installation
 
 1. Open the *Marketplace* in the Home Assistant sidebar
-1. Add `https://github.com/volkerrichert/ha_R_volution_player` as a custom
-   repository of the type *Integration*
-1. Open the repository, select *Download* and confirm it
+1. Search for "R_volution Player". If it is not listed yet, add
+   `https://github.com/volkerrichert/ha_R_volution_player` as a custom
+   repository of the type *Integration* first
+1. Open the entry, select *Download* and confirm it
 1. Restart Home Assistant
 1. Go to *Settings -> Devices & services*, click *Add integration* and search
    for "R_volution Player"

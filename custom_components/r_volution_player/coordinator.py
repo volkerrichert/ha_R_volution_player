@@ -4,6 +4,7 @@ This module defines the RVolutionCoordinator class, which manages data updates a
 for the R_volution Player integration in Home Assistant.
 """
 
+import asyncio
 import logging
 import time
 from datetime import timedelta
@@ -37,6 +38,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Seconds to wait for R_Video to report a media started via Home Assistant.
 EXPECTED_MEDIA_TIMEOUT = 120
+
+# Seconds to wait before trying to log in to the collection again.
+COLLECTION_LOGIN_RETRY_INTERVAL = 300
 
 
 def _normalize_media_id(media_id: str | None) -> str | None:
@@ -115,14 +119,39 @@ class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
     async def _async_setup(self) -> None:
+        """Log in to the collection without holding up the local player."""
         if self.collection_client:
+            self.config_entry.async_create_background_task(
+                self.hass,
+                self._async_login_collection(self.collection_client),
+                f"{DOMAIN} collection login",
+            )
+
+    async def _async_login_collection(self, client: RVolutionCollectionClient) -> None:
+        """Log in to the collection, retrying while the server is unavailable."""
+        failed = False
+        while True:
             try:
-                await self.collection_client.async_auth()
+                await client.async_auth()
             except CollectionCertificateError:
-                # Keep the player working; only the collection is unavailable.
-                self.collection_client = None
+                # Already reported; only an update of the integration helps.
+                return
+            except Exception as err:
+                if not failed:
+                    failed = True
+                    _LOGGER.warning(
+                        "The R_volution collection is unavailable, retrying every "
+                        "%d seconds: %r",
+                        COLLECTION_LOGIN_RETRY_INTERVAL,
+                        err,
+                    )
+                await asyncio.sleep(COLLECTION_LOGIN_RETRY_INTERVAL)
             else:
-                ir.async_delete_issue(self.hass, DOMAIN, self._certificate_issue_id)
+                break
+
+        ir.async_delete_issue(self.hass, DOMAIN, self._certificate_issue_id)
+        # Let the media player offer browsing right away.
+        self.async_update_listeners()
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from the R_volution Player API."""

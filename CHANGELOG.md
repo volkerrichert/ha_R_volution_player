@@ -6,11 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The README describes the installation by searching in the Marketplace, in
+  addition to adding the custom repository.
+
 ### Fixed
 
 - The media player failed to set up, including local control, when the stored
   collection credentials were rejected at startup (for example after a password
   change). Only the collection is unavailable now.
+- The whole integration failed to set up while the R_volution cloud was
+  unreachable. The player is now set up independently of the cloud, and the
+  collection is added as soon as the login succeeds.
 - Browsing the collection failed with an unexpected error when the R_volution
   server did not answer. The media browser now shows a clear error message.
 
