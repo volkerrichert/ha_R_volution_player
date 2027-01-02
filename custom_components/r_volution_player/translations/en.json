@@ -157,6 +157,9 @@
     "start_video_failed": {
       "message": "The player could not start the video: {error}"
     },
+    "start_video_rejected": {
+      "message": "The player refused to start the video ({error}). Possible causes are a drive that is not ready yet, or an open question on the screen, for example whether to resume or start from the beginning. Check the screen and try again."
+    },
     "unknown_audio_track": {
       "message": "Unknown audio track: {option}"
     },

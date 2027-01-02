@@ -446,8 +446,10 @@ async def test_start_video_not_alive(rvideo: RVideoClient, http: FakeHttp) -> No
 @pytest.mark.parametrize(
     ("answer", "error", "message"),
     [
-        ({"ErrorCode": "X", "ErrorMessage": "No such media"}, ValueError, "No such"),
-        ({"ErrorCode": "X"}, ValueError, "Unknown error"),
+        ({"ErrorCode": "X", "ErrorMessage": "No such media"}, ValueError, "^X: No such media$"),
+        ({"ErrorCode": "X"}, ValueError, "^X$"),
+        ({"ErrorCode": "X", "ErrorMessage": None}, ValueError, "^X$"),
+        ({}, ValueError, "no error code"),
         (aiohttp.ClientConnectionError("refused"), ValueError, "refused"),
         (TimeoutError(), TimeoutError, None),
     ],
