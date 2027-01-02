@@ -145,6 +145,9 @@
     "collection_not_found": {
       "message": "R_volution collection {collection_id} not found."
     },
+    "collection_request_failed": {
+      "message": "The R_volution collection could not be loaded. Try again later."
+    },
     "unknown_media": {
       "message": "Unknown media item: {media_id}"
     },

@@ -4,6 +4,54 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.3.0] - 2027-01-02
+
+### Added
+
+- **Search** in the media browser and with the `media_player.search_media`
+  action. It finds titles in the opened folder or, started on the collection,
+  in the whole collection, including the movies inside a movie series.
+- **Next and previous** on the media player skip to the next or previous
+  chapter while a movie or episode is playing. They do not switch to another
+  episode.
+
+### Changed
+
+- The README describes the installation by searching in the Marketplace, in
+  addition to adding the custom repository, and lists all sensors and the
+  subtitles select entity.
+- Development: automated tests were added and ruff was updated to `>=0.17.8`.
+
+### Fixed
+
+- The media player failed to set up, including local control, when the stored
+  collection credentials were rejected at startup (for example after a password
+  change). Only the collection is unavailable now.
+- The whole integration failed to set up while the R_volution cloud was
+  unreachable. The player is now set up independently of the cloud, and the
+  collection is added as soon as the login succeeds.
+- Browsing the collection failed with an unexpected error when the R_volution
+  server did not answer. The media browser now shows a clear error message.
+- The media player offered to set a repeat mode, which always failed because the
+  player has no command for it. The current repeat mode is still shown.
+- Muting an already muted player switched the sound on again, and vice versa.
+- The volume was cut off instead of rounded, e.g. 29 % was sent as 28 %.
+- The login to the collection was not repeated after a server error, so the
+  collection was missing until the integration was reloaded.
+- The firmware version stayed "Unknown" if the player was off while Home
+  Assistant started. It is now also updated after a firmware update.
+- Playing or browsing a malformed media ID now shows a clear error message.
+- A changed certificate of the collection server is now also reported when it is
+  first noticed while loading an image.
+- The integration needed the package `async_timeout` without declaring it. It no
+  longer uses the package.
+- A start refused by the player was only reported as "Unknown error". The message
+  now contains the player's error code, and the log has the full answer.
+- A refused start made the media player show "idle" although a media started
+  before was still about to begin.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
@@ -73,4 +121,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See the [GitHub releases](https://github.com/volkerrichert/ha_r_volution_player/releases)
 for versions up to 0.1.1.
 
+[Unreleased]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.1.1...v0.2.0

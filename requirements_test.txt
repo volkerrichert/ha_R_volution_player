@@ -1,0 +1,7 @@
+# Brings in the matching Home Assistant release, pytest and pytest-cov.
+pytest-homeassistant-custom-component==0.13.375
+aiofiles
+
+# Same version as in package_constraints.txt of that Home Assistant release;
+# update it together with the line above.
+habluetooth==7.1.2  # patched by the test fixtures

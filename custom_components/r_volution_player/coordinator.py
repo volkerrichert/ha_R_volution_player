@@ -4,6 +4,7 @@ This module defines the RVolutionCoordinator class, which manages data updates a
 for the R_volution Player integration in Home Assistant.
 """
 
+import asyncio
 import logging
 import time
 from datetime import timedelta
@@ -20,6 +21,7 @@ from homeassistant.const import (
     CONF_PASSWORD,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import DeviceInfo
@@ -37,6 +39,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Seconds to wait for R_Video to report a media started via Home Assistant.
 EXPECTED_MEDIA_TIMEOUT = 120
+
+# Seconds to wait before trying to log in to the collection again.
+COLLECTION_LOGIN_RETRY_INTERVAL = 300
 
 
 def _normalize_media_id(media_id: str | None) -> str | None:
@@ -115,14 +120,39 @@ class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
     async def _async_setup(self) -> None:
+        """Log in to the collection without holding up the local player."""
         if self.collection_client:
+            self.config_entry.async_create_background_task(
+                self.hass,
+                self._async_login_collection(self.collection_client),
+                f"{DOMAIN} collection login",
+            )
+
+    async def _async_login_collection(self, client: RVolutionCollectionClient) -> None:
+        """Log in to the collection, retrying while the server is unavailable."""
+        failed = False
+        while True:
             try:
-                await self.collection_client.async_auth()
+                await client.async_auth()
             except CollectionCertificateError:
-                # Keep the player working; only the collection is unavailable.
-                self.collection_client = None
+                # Already reported; only an update of the integration helps.
+                return
+            except Exception as err:
+                if not failed:
+                    failed = True
+                    _LOGGER.warning(
+                        "The R_volution collection is unavailable, retrying every "
+                        "%d seconds: %r",
+                        COLLECTION_LOGIN_RETRY_INTERVAL,
+                        err,
+                    )
+                await asyncio.sleep(COLLECTION_LOGIN_RETRY_INTERVAL)
             else:
-                ir.async_delete_issue(self.hass, DOMAIN, self._certificate_issue_id)
+                break
+
+        ir.async_delete_issue(self.hass, DOMAIN, self._certificate_issue_id)
+        # Let the media player offer browsing right away.
+        self.async_update_listeners()
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from the R_volution Player API."""
@@ -146,19 +176,33 @@ class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # Still waiting for a media started via Home Assistant to begin.
                 self.media_pending = self._expected_media_id is not None
 
-            if self._attr_device_info is None:
-                self._attr_device_info = DeviceInfo(
-                    manufacturer="R_volution",
-                    model=f"{self._model} ({self._model_id})",
-                    name=data.get("product_name", "R_volution Player"),
-                    serial_number=self._serial_number,
-                    identifiers={(DOMAIN, self.uid)},
-                    sw_version=data.get("firmware_version", "Unknown"),
-                )
+            self._update_device_info(data)
             return data
         except Exception as err:
             _LOGGER.error("Error fetching player data: %s", err)
             raise UpdateFailed(f"Error fetching player data: {err}")
+
+    def _update_device_info(self, data: dict[str, Any]) -> None:
+        """Keep the device up to date; the player may be off at startup."""
+        firmware = data.get("firmware_version")
+        if self._attr_device_info and (
+            not firmware or firmware == self._attr_device_info.get("sw_version")
+        ):
+            return
+
+        self._attr_device_info = DeviceInfo(
+            manufacturer="R_volution",
+            model=f"{self._model} ({self._model_id})",
+            name=data.get("product_name") or self._model or "R_volution Player",
+            serial_number=self._serial_number,
+            identifiers={(DOMAIN, self.uid)},
+        )
+        # Without an answer, the version known from an earlier start is kept.
+        if firmware:
+            self._attr_device_info["sw_version"] = firmware
+        dr.async_get(self.hass).async_get_or_create(
+            config_entry_id=self.config_entry.entry_id, **self._attr_device_info
+        )
 
     async def _async_get_media_info(self, url_changed: bool) -> dict[str, Any]:
         """Fetch the playing media from R_Video, hiding a stale answer.
@@ -194,17 +238,25 @@ class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.media_pending = False
         return media_info
 
-    def cancel_expected_media(self) -> None:
-        """Stop waiting for a media that failed to start."""
-        self._expected_media_id = None
-        self.media_pending = False
+    def cancel_expected_media(
+        self, previous: tuple[str | None, float] = (None, 0.0)
+    ) -> None:
+        """Stop waiting for a media that failed to start.
 
-    def expect_media(self, media_id: str) -> None:
-        """Note the media that is about to be started."""
+        ``previous`` is what expect_media returned, to go on waiting for the
+        media started before.
+        """
+        self._expected_media_id, self._expected_media_until = previous
+        self.media_pending = self._expected_media_id is not None
+
+    def expect_media(self, media_id: str) -> tuple[str | None, float]:
+        """Note the media that is about to be started; return the previous one."""
+        previous = (self._expected_media_id, self._expected_media_until)
         self._expected_media_id = _normalize_media_id(media_id)
         self._expected_media_until = time.monotonic() + EXPECTED_MEDIA_TIMEOUT
         self.media_info = {}
         self.media_pending = True
+        return previous
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -215,11 +267,6 @@ class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def apiKey(self) -> str:
         """Return the API key."""
         return self._apiKey
-
-    @property
-    def authKey(self) -> str:
-        """Return the authentication key."""
-        return self.collection_client.authKey if self.collection_client else None
 
     @property
     def email(self) -> str:

@@ -44,9 +44,10 @@ Marketplace. If you want more control, use the manual installation method.
 ### Marketplace Installation
 
 1. Open the *Marketplace* in the Home Assistant sidebar
-1. Add `https://github.com/volkerrichert/ha_R_volution_player` as a custom
-   repository of the type *Integration*
-1. Open the repository, select *Download* and confirm it
+1. Search for "R_volution Player". If it is not listed yet, add
+   `https://github.com/volkerrichert/ha_R_volution_player` as a custom
+   repository of the type *Integration* first
+1. Open the entry, select *Download* and confirm it
 1. Restart Home Assistant
 1. Go to *Settings -> Devices & services*, click *Add integration* and search
    for "R_volution Player"
@@ -85,11 +86,18 @@ have one; otherwise leave the fields empty.
 
 The integration creates these entities for each player:
 
-- **Media player:** play, pause, stop, next/previous, seek, volume, mute,
+- **Media player:** play, pause, stop, next/previous chapter, seek, volume, mute,
   sound mode selection, power off, and (with an R_volution account) media
-  browsing and playing from your collection.
+  browsing, searching and playing from your collection. The search looks for
+  titles in the opened folder; on the collection itself, it covers all titles.
+  Next and previous skip chapters, for movies and episodes alike; they do not
+  switch to another episode and are only available while something is playing.
 - **Remote:** sends remote control commands to the player (see below).
-- **Sensors:** title and synopsis of the current media.
+- **Select:** chooses a subtitle track or turns subtitles off while a file plays.
+- **Sensors:** details of the current media (for example title, synopsis, series,
+  season, episode, rating and cast), playback (length, position, remaining time,
+  progress and end time) and technical data (for example resolution, codecs, HDR
+  format and bitrate).
 
 ### Sending remote commands
 
@@ -131,6 +139,8 @@ Notes:
 
 - `play`, `pause` and `play_pause` send the same code (toggle), as do `stop`
   and `return`, `next` and `page_up`, and `prev` and `page_down`.
+- The player ignores `next` and `prev` during playback. To skip chapters, use
+  `media_player.media_next_track` and `media_player.media_previous_track`.
 - The media player entity offers the usual `media_player` actions (for example
   `media_player.media_play_pause` or `media_player.volume_set`); use the
   remote only for buttons that have no such action.
@@ -148,3 +158,12 @@ Notes:
 [prereleases-shield]: https://img.shields.io/github/v/release/volkerrichert/ha_R_volution_player?include_prereleases&style=for-the-badge&logo=git
 [releases-shield]: https://img.shields.io/github/v/release/volkerrichert/ha_R_volution_player?style=for-the-badge&logo=homeassistant
 [releases]: https://github.com/volkerrichert/ha_R_volution_player/releases
+
+## Tests
+
+The tests need neither a player nor the R_volution cloud. With Python 3.14 or newer:
+
+```bash
+python3 -m pip install -r requirements_test.txt
+python3 -m pytest --cov
+```

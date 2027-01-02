@@ -145,6 +145,9 @@
     "collection_not_found": {
       "message": "R_volution-Sammlung {collection_id} nicht gefunden."
     },
+    "collection_request_failed": {
+      "message": "Die R_volution-Sammlung konnte nicht geladen werden. Versuche es später erneut."
+    },
     "unknown_media": {
       "message": "Unbekannter Medieneintrag: {media_id}"
     },
