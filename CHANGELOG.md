@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Search** in the media browser and with the `media_player.search_media`
+  action. It finds titles in the opened folder or, started on the collection,
+  in the whole collection, including the movies inside a movie series.
+
 ### Changed
 
 - The README describes the installation by searching in the Marketplace, in

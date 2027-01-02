@@ -1,6 +1,8 @@
 """Media Player implementation for the R Volution Player."""
 import asyncio
 import logging
+import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Awaitable, Callable, Coroutine
@@ -24,6 +26,7 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
     MediaType,
     RepeatMode,
+    SearchError,
     SearchMedia,
     SearchMediaQuery,
 )
@@ -52,11 +55,21 @@ def _https_cdn_url(url: str | None) -> str | None:
     return url
 
 
+def _search_words(text: str) -> list[str]:
+    """Split text into words, ignoring case, accents and punctuation."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return re.findall(
+        r"\w+", "".join(c for c in decomposed if not unicodedata.combining(c))
+    )
+
+
 # Timeout and delay constants
 TIMEOUT_IMAGE_FETCH = 10  # Seconds to wait for image fetch
 DELAY_BEFORE_VIDEO_START = 1  # Seconds to wait before starting video
 TIMEOUT_PLAYBACK_STOP = 10  # Seconds to wait for the player to stop playback
 MAX_SEARCH_RESULTS = 50  # Maximum number of search results to return
+# The other menus list a movie series as one entry; this one lists its movies.
+MENU_ALL_MOVIES = "TopMovies"
 
 # Playback state string values
 BOOLEAN_TRUE = "1"
@@ -289,7 +302,6 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
             self._collection_client
             and len(self._collection_client.get_collections()) > 0
         ):
-            # TODO: Search seems to be unusable with custom API KEY
             self._attr_supported_features |= MediaPlayerEntityFeature.BROWSE_MEDIA | MediaPlayerEntityFeature.SEARCH_MEDIA
 
         # TODO: check how to find next / prev episode for TVShowEpisode
@@ -430,13 +442,80 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
         )
         return None, None
 
-    async def async_search_media(
-            self,
-            query: SearchMediaQuery,
-        ) -> SearchMedia:
-            """Search the media player."""
+    async def async_search_media(self, query: SearchMediaQuery) -> SearchMedia:
+        """Search the titles of the opened folder, or of the whole collection.
 
-            return SearchMedia(result=[])
+        The titles are filtered here: the collection server rejects most Search
+        requests made with a custom API key (HTTP 403).
+        """
+        words = _search_words(query.search_query)
+        try:
+            folders = await self._async_get_search_folders(
+                query.media_content_type, query.media_content_id
+            )
+        except BrowseError as err:
+            # The websocket API only reports a SearchError to the user.
+            raise SearchError(
+                translation_domain=err.translation_domain,
+                translation_key=err.translation_key,
+                translation_placeholders=err.translation_placeholders,
+            ) from err
+
+        items = [item for folder in folders for item in folder.children or []]
+        matches = []
+        # MENU_ALL_MOVIES repeats the movies that are not part of a series.
+        for item in {item.media_content_id: item for item in items}.values():
+            if (
+                query.media_filter_classes
+                and item.media_class not in query.media_filter_classes
+            ):
+                continue
+            title_words = _search_words(item.title)
+            title = " ".join(title_words)
+            if words and all(word in title for word in words):
+                # Best match first: voice assistants play the first result.
+                rank = (
+                    title_words != words,
+                    not item.can_play,
+                    title_words[: len(words)] != words,
+                    title,
+                )
+                matches.append((rank, item))
+
+        matches.sort(key=lambda match: match[0])
+        return SearchMedia(result=[item for _, item in matches[:MAX_SEARCH_RESULTS]])
+
+    async def _async_get_search_folders(
+        self, media_content_type: str | None, media_content_id: str | None
+    ) -> list[BrowseMedia]:
+        """Return the folders whose children are searched."""
+        if (
+            media_content_type is None
+            or media_content_id is None
+            or media_content_id == "root"
+            or media_source.is_media_source_id(media_content_id)
+        ):
+            collection_ids = list(self._collection_client.get_collections())
+        elif "/" not in media_content_id:
+            collection_ids = [media_content_id]
+        else:
+            folders = [self.async_browse_media(media_content_type, media_content_id)]
+            action, collection_id, name = media_content_id.split("/", 2)
+            if action == "StartMenuByName" and name in ("All", "Movies"):
+                folders.append(
+                    self._async_get_browse_media_menu(
+                        collection_id, type="Menu", name=MENU_ALL_MOVIES
+                    )
+                )
+            return await asyncio.gather(*folders)
+
+        return await asyncio.gather(
+            *(
+                self._async_get_browse_media_menu(collection_id, type="Menu", name=name)
+                for collection_id in collection_ids
+                for name in ("All", MENU_ALL_MOVIES)
+            )
+        )
 
     async def async_browse_media(self, media_content_type=None, media_content_id=None):
         """Return a BrowseMedia object describing media sources."""
@@ -595,6 +674,7 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
             media_content_type=MediaType.APP,
             can_play=False,
             can_expand=True,
+            can_search=True,
             children=children,
         )
 
@@ -640,6 +720,7 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
             media_content_type=MediaType.CHANNELS,
             can_play=False,
             can_expand=True,
+            can_search=True,
             children=children,
         )
 
@@ -787,6 +868,7 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
             media_content_type=MediaType.CHANNEL,
             can_play=False,
             can_expand=True,
+            can_search=True,
             children=self._get_media_children(
                 collection_id, media_item.get("Buttons", [])
             ),
