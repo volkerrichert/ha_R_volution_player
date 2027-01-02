@@ -4,6 +4,16 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The media player failed to set up, including local control, when the stored
+  collection credentials were rejected at startup (for example after a password
+  change). Only the collection is unavailable now.
+- Browsing the collection failed with an unexpected error when the R_volution
+  server did not answer. The media browser now shows a clear error message.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
@@ -73,4 +83,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See the [GitHub releases](https://github.com/volkerrichert/ha_r_volution_player/releases)
 for versions up to 0.1.1.
 
+[Unreleased]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.1.1...v0.2.0

@@ -619,6 +619,7 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
                 - Children parsed from content buttons
 
         Raises:
+            BrowseError: If the collection returned no menu.
             Any exceptions raised by _collection_client.async_get_menu() or
             _get_media_children() will propagate up.
 
@@ -626,6 +627,10 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
         content = await self._collection_client.async_get_menu(
             collection_id, type=type, id=id, name=name
         )
+        if content is None:
+            raise BrowseError(
+                translation_domain=DOMAIN, translation_key="collection_request_failed"
+            )
         children = self._get_media_children(collection_id, content.get("Buttons", []))
 
         return BrowseMedia(
@@ -768,6 +773,11 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
         media_item = await self._collection_client.async_get_category(
             collection_id, media_id
         )
+        if media_item is None:
+            raise BrowseError(
+                translation_domain=DOMAIN, translation_key="collection_request_failed"
+            )
+
         return BrowseMedia(
             title=self.translate(
                 media_item.get("Title", media_item.get("Name", "Unknown"))
@@ -777,10 +787,8 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
             media_content_type=MediaType.CHANNEL,
             can_play=False,
             can_expand=True,
-            children=(
-                self._get_media_children(collection_id, media_item.get("Buttons", []))
-                if media_item
-                else []
+            children=self._get_media_children(
+                collection_id, media_item.get("Buttons", [])
             ),
         )
 
