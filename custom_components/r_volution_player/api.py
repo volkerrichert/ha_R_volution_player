@@ -63,12 +63,12 @@ class RVolutionPlayerClient:
         return await self._send_ip_command("stop")
 
     async def async_next_track(self) -> bool:
-        """Skip to the next track."""
-        return await self._send_ip_command("next")
+        """Skip to the next chapter of the playing file."""
+        return await self._send_playback_action("next")
 
     async def async_previous_track(self) -> bool:
-        """Go back to the previous track."""
-        return await self._send_ip_command("prev")
+        """Go back to the start of the chapter, or to the previous chapter."""
+        return await self._send_playback_action("prev")
 
     async def async_mute(self, mute: bool = True) -> bool:
         """Toggle mute on or off."""
@@ -160,6 +160,30 @@ class RVolutionPlayerClient:
 
         except (TimeoutError, aiohttp.ClientError) as err:
             _LOGGER.error("Error sending command %s: %s", command, err)
+            return False
+
+    async def _send_playback_action(self, action: str) -> bool:
+        """Perform a playback action.
+
+        The player ignores the IR codes for next and previous during playback.
+        """
+        try:
+            async with asyncio.timeout(10), aiohttp.ClientSession() as session:
+                response = await session.get(
+                    self._base_url,
+                    params={
+                        "cmd": "playback_action",
+                        "action": action,
+                        "result_syntax": "json",
+                    },
+                )
+                response.raise_for_status()
+
+                self._data = await response.json()
+                return self._data.get("command_status", False) == "ok"
+
+        except (TimeoutError, aiohttp.ClientError) as err:
+            _LOGGER.error("Error sending playback action %s: %s", action, err)
             return False
 
     async def async_select_audio_track(self, track_id: str) -> bool:

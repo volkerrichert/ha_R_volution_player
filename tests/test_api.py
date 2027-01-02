@@ -90,8 +90,8 @@ COMMANDS = [
     ("async_play", (), ir("play")),
     ("async_pause", (), ir("pause")),
     ("async_stop", (), ir("stop")),
-    ("async_next_track", (), ir("next")),
-    ("async_previous_track", (), ir("prev")),
+    ("async_next_track", (), {"cmd": "playback_action", "action": "next"}),
+    ("async_previous_track", (), {"cmd": "playback_action", "action": "prev"}),
     ("async_mute", (), ir("mute")),
     ("async_volume_up", (), ir("volume_up")),
     ("async_volume_down", (), ir("volume_down")),
@@ -124,6 +124,7 @@ async def test_command(
     ("method", "args"),
     [
         ("async_play", ()),
+        ("async_next_track", ()),
         ("async_set_volume", (55,)),
         ("async_seek", (90,)),
         ("async_select_audio_track", ("2",)),
