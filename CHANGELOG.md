@@ -41,8 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The integration needed the package `async_timeout` without declaring it. It no
   longer uses the package.
 - A start refused by the player was only reported as "Unknown error". The message
-  now contains the player's error code and names possible causes: a drive that is
-  not ready yet, or an open question on the screen, such as whether to resume.
+  now contains the player's error code, and the log has the full answer.
 - A refused start made the media player show "idle" although a media started
   before was still about to begin.
 

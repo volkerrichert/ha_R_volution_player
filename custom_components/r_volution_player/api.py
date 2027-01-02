@@ -584,12 +584,10 @@ class RVideoClient:
                 )
                 result = await resp.json(content_type=None)
                 if result.get("ErrorCode") != "None":
-                    # R_Video does not always explain the error code.
-                    reason = (result.get("ErrorCode"), result.get("ErrorMessage"))
-                    raise VideoRejectedError(
-                        ": ".join(str(part) for part in reason if part)
-                        or "no error code"
+                    _LOGGER.warning(
+                        "R_Video refused to start %s: %s", media_id, result
                     )
+                    raise VideoRejectedError(result.get("ErrorCode") or "no error code")
 
         except (TimeoutError) as err:
             raise err

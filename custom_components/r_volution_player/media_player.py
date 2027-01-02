@@ -901,17 +901,13 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
             try:
                 await asyncio.sleep(DELAY_BEFORE_VIDEO_START)
                 await self._rvideo_client.async_start_video(mediaId)
-            except VideoRejectedError as err:
-                # A media started before may still begin, for example once the
-                # question on the screen whether to resume is answered.
-                self.coordinator.cancel_expected_media(previous)
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN,
-                    translation_key="start_video_rejected",
-                    translation_placeholders={"error": str(err)},
-                ) from err
             except ValueError as err:
-                self.coordinator.cancel_expected_media()
+                if isinstance(err, VideoRejectedError):
+                    # A media started before may still begin, for example once the
+                    # question on the screen whether to resume is answered.
+                    self.coordinator.cancel_expected_media(previous)
+                else:
+                    self.coordinator.cancel_expected_media()
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
                     translation_key="start_video_failed",

@@ -157,9 +157,6 @@
     "start_video_failed": {
       "message": "Der Player konnte das Video nicht starten: {error}"
     },
-    "start_video_rejected": {
-      "message": "Der Player hat den Start des Videos abgelehnt ({error}). Mögliche Ursachen sind ein Laufwerk, das noch nicht bereit ist, oder eine offene Frage am Bildschirm, zum Beispiel ob fortgesetzt oder von Anfang an abgespielt werden soll. Prüfe den Bildschirm und versuche es erneut."
-    },
     "unknown_audio_track": {
       "message": "Unbekannte Tonspur: {option}"
     },
