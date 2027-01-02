@@ -12,6 +12,7 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import issue_registry as ir
 
 from custom_components.r_volution_player.const import DOMAIN, IR_CODES
 from custom_components.r_volution_player.media_player import (
@@ -623,66 +624,65 @@ async def test_browse_image_error(
     assert "test-api-key" not in caplog.text
 
 
-# ---- Known bugs ----
-# Each test describes the expected behavior and fails today. Once the bug is
-# fixed, the strict xfail turns into a failure: remove the marker then.
+# ---- Regressions ----
 
 
-@pytest.mark.xfail(strict=True, reason="Known bug: int() cuts 28.999… to 28")
-async def test_volume_is_rounded(hass: HomeAssistant, player: FakePlayer, load) -> None:
-    """A volume of 29 % should be sent as 29."""
-    await call(hass, await load(), "volume_set", volume_level=0.29)
-    assert player.commands[0]["volume"] == "29"
+@pytest.mark.parametrize(("level", "sent"), [(0.29, "29"), (0.57, "57"), (1, "100")])
+async def test_volume_is_rounded(
+    hass: HomeAssistant, player: FakePlayer, load, level: float, sent: str
+) -> None:
+    """The volume is not cut off: 0.29 * 100 is 28.999… as a float."""
+    await call(hass, await load(), "volume_set", volume_level=level)
+    assert player.commands[0]["volume"] == sent
 
 
-@pytest.mark.xfail(strict=True, reason="Known bug: the mute key only toggles")
-async def test_mute_when_already_muted(
+@pytest.mark.parametrize("muted", [True, False])
+@pytest.mark.parametrize("wanted", [True, False])
+async def test_mute(
+    hass: HomeAssistant, player: FakePlayer, load, muted: bool, wanted: bool
+) -> None:
+    """The mute key toggles, so it is only sent if the state has to change."""
+    entity = await load()
+    # Changed with the remote control, not yet known to Home Assistant.
+    player.status = IDLE_STATUS | {"playback_mute": "1" if muted else "0"}
+    await call(hass, entity, "volume_mute", is_volume_muted=wanted)
+    assert len(player.commands) == (muted != wanted)
+
+
+async def test_repeat_is_not_offered(
     hass: HomeAssistant, player: FakePlayer, load
 ) -> None:
-    """Muting a muted player should not switch the sound on."""
-    player.status = IDLE_STATUS | {"playback_mute": "1"}
-    await call(hass, await load(), "volume_mute", is_volume_muted=True)
-    assert player.commands == []
+    """The player has no command to set a repeat mode."""
+    entity = await load()
+    assert not entity.supported_features & MediaPlayerEntityFeature.REPEAT_SET
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=NotImplementedError,
-    reason="Known bug: REPEAT_SET is offered but not implemented",
-)
-async def test_repeat_set(hass: HomeAssistant, player: FakePlayer, load) -> None:
-    """An offered repeat mode should be usable."""
-    await call(hass, await load(), "repeat_set", repeat="all")
-
-
-@pytest.mark.xfail(
-    strict=True, raises=ValueError, reason="Known bug: a malformed id is not checked"
-)
 async def test_play_media_malformed_id(
-    hass: HomeAssistant, player: FakePlayer, load
+    hass: HomeAssistant, player: FakePlayer, http: FakeHttp, load
 ) -> None:
-    """A malformed media id should be reported as a Home Assistant error."""
-    with pytest.raises(HomeAssistantError):
+    """A malformed media id is reported and nothing is started."""
+    with pytest.raises(HomeAssistantError) as err:
         await play(hass, await load(), "nonsense")
+    assert err.value.translation_key == "unknown_media"
+    assert not http.requests(START_URL)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=ValueError, reason="Known bug: a malformed id is not checked"
-)
 @pytest.mark.parametrize("kind", ["tvshow", "genre", "channels"])
 async def test_browse_malformed_id(browser: RVolutionPlayer, kind: str) -> None:
-    """A malformed folder id should be reported as a browse error."""
-    with pytest.raises(BrowseError):
+    """A malformed folder id is reported as a browse error."""
+    with pytest.raises(BrowseError) as err:
         await browser.async_browse_media(kind, "non/sense")
+    assert err.value.translation_key == "unknown_media"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Known bug: the image request swallows the certificate error"
-)
 async def test_browse_image_certificate_changed(
-    browser: RVolutionPlayer, cloud: FakeHttp, caplog
+    hass: HomeAssistant, browser: RVolutionPlayer, cloud: FakeHttp, caplog
 ) -> None:
-    """A changed certificate should be reported for images, too."""
+    """A changed certificate is reported for images, too."""
     cloud.on("GET", f"{API_URL}Picture", fingerprint_mismatch())
-    await browser.async_get_browse_image("tvshow", "col1", "hash")
+    image = await browser.async_get_browse_image("tvshow", "col1", "hash")
+    assert image == (None, None)
     assert "has changed" in caplog.text
+    assert "Error retrieving proxied image" not in caplog.text
+    issue = f"collection_certificate_{browser._entry_id}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue)

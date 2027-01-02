@@ -27,6 +27,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   collection is added as soon as the login succeeds.
 - Browsing the collection failed with an unexpected error when the R_volution
   server did not answer. The media browser now shows a clear error message.
+- The media player offered to set a repeat mode, which always failed because the
+  player has no command for it. The current repeat mode is still shown.
+- Muting an already muted player switched the sound on again, and vice versa.
+- The volume was cut off instead of rounded, e.g. 29 % was sent as 28 %.
+- The login to the collection was not repeated after a server error, so the
+  collection was missing until the integration was reloaded.
+- The firmware version stayed "Unknown" if the player was off while Home
+  Assistant started. It is now also updated after a firmware update.
+- Playing or browsing a malformed media ID now shows a clear error message.
+- A changed certificate of the collection server is now also reported when it is
+  first noticed while loading an image.
+- The integration needed the package `async_timeout` without declaring it. It no
+  longer uses the package.
 
 ## [0.2.0] - 2026-12-20
 

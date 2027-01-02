@@ -63,6 +63,18 @@ def _search_words(text: str) -> list[str]:
     )
 
 
+def _split_media_id(media_id: str) -> tuple[str, str, str]:
+    """Split a media id into action (or type), collection id and item id."""
+    parts = media_id.split("/", 2)
+    if len(parts) != 3:
+        raise BrowseError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_media",
+            translation_placeholders={"media_id": media_id},
+        )
+    return parts[0], parts[1], parts[2]
+
+
 # Timeout and delay constants
 TIMEOUT_IMAGE_FETCH = 10  # Seconds to wait for image fetch
 DELAY_BEFORE_VIDEO_START = 1  # Seconds to wait before starting video
@@ -294,7 +306,6 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
             | MediaPlayerEntityFeature.VOLUME_MUTE
             | MediaPlayerEntityFeature.TURN_OFF
             | MediaPlayerEntityFeature.SEEK
-            | MediaPlayerEntityFeature.REPEAT_SET
         )
 
         # Add browse media if collections are available
@@ -393,8 +404,7 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
                         ssl=self._collection_client.ssl,
                     )
         except Exception as e:
-            if not (self._collection_client and self._collection_client.handle_error(e)):
-                _LOGGER.error("Error fetching browse image: %s", e)
+            _LOGGER.error("Error fetching browse image: %s", e)
             return None, None
 
         return content
@@ -431,6 +441,8 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
         except TimeoutError:
             reason = "timeout"
         except aiohttp.ClientError as err:
+            if self._collection_client and self._collection_client.handle_error(err):
+                return None, None
             reason = type(err).__name__
 
         # Log without the query string: it carries AuthKey and ApiKey.
@@ -499,8 +511,8 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
         elif "/" not in media_content_id:
             collection_ids = [media_content_id]
         else:
+            action, collection_id, name = _split_media_id(media_content_id)
             folders = [self.async_browse_media(media_content_type, media_content_id)]
-            action, collection_id, name = media_content_id.split("/", 2)
             if action == "StartMenuByName" and name in ("All", "Movies"):
                 folders.append(
                     self._async_get_browse_media_menu(
@@ -536,7 +548,7 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
                             media_content_id
                         )
                     else:
-                        action, collection_id, id = media_content_id.split("/", 2)
+                        action, collection_id, id = _split_media_id(media_content_id)
                         match action:
                             case "Home" | "StartMenu":
                                 return await self._async_get_browse_media_menu(
@@ -568,13 +580,13 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
                     | MediaType.PLAYLIST
                 ):
                     # Assuming media_content_id is in the format "collection_id/media_id"
-                    action, collection_id, media_id = media_content_id.split("/", 2)
+                    action, collection_id, media_id = _split_media_id(media_content_id)
                     return await self._async_get_browse_media_menu(
                         collection_id, type="Item", id=media_id
                     )
                 case MediaType.GENRE:
                     # Assuming media_content_id is in the format "collection_id/media_id"
-                    _, collection_id, media_id = media_content_id.split("/", 2)
+                    _, collection_id, media_id = _split_media_id(media_content_id)
                     return await self._async_get_browse_media_category(
                         collection_id, media_id
                     )
@@ -878,7 +890,7 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
     async def async_play_media(self, media_type, media_id, **kwargs) -> None:
         """Play the specified media."""
         # Implement this method if your player supports playing specific media
-        _, _, mediaId = media_id.split("/", 2)
+        _, _, mediaId = _split_media_id(media_id)
         if mediaId:
             self._attr_media_content_id = media_id
             self.coordinator.expect_media(mediaId)
@@ -956,13 +968,15 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
     async def async_set_volume_level(self, volume: float) -> None:
         """Set the volume level of the media player."""
         # Convert float (0.0-1.0) to int (0-100)
-        volume_int = int(volume * VOLUME_PERCENTAGE_FACTOR)
+        volume_int = round(volume * VOLUME_PERCENTAGE_FACTOR)
         await self._api.async_set_volume(volume_int)
 
     @async_refresh_after
     async def async_mute_volume(self, mute) -> None:
-        """Mute/unmute command."""
-        await self._api.async_mute(mute)
+        """Mute or unmute; the key only toggles, so check the current state."""
+        status = await self._api.async_update_status()
+        if (status.get("playback_mute") == BOOLEAN_TRUE) != mute:
+            await self._api.async_mute()
 
     @async_refresh_after
     async def async_media_seek(self, position: float) -> None:
