@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
 ### Added
 
 - **Search** in the media browser and with the `media_player.search_media`
@@ -18,7 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - The README describes the installation by searching in the Marketplace, in
-  addition to adding the custom repository.
+  addition to adding the custom repository, and lists all sensors and the
+  subtitles select entity.
+- Development: automated tests were added and ruff was updated to `>=0.17.8`.
 
 ### Fixed
 
@@ -117,5 +121,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See the [GitHub releases](https://github.com/volkerrichert/ha_r_volution_player/releases)
 for versions up to 0.1.1.
 
-[Unreleased]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/volkerrichert/ha_r_volution_player/compare/v0.1.1...v0.2.0

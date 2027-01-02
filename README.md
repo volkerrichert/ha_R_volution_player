@@ -93,7 +93,11 @@ The integration creates these entities for each player:
   Next and previous skip chapters, for movies and episodes alike; they do not
   switch to another episode and are only available while something is playing.
 - **Remote:** sends remote control commands to the player (see below).
-- **Sensors:** title and synopsis of the current media.
+- **Select:** chooses a subtitle track or turns subtitles off while a file plays.
+- **Sensors:** details of the current media (for example title, synopsis, series,
+  season, episode, rating and cast), playback (length, position, remaining time,
+  progress and end time) and technical data (for example resolution, codecs, HDR
+  format and bitrate).
 
 ### Sending remote commands
 
