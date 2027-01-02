@@ -2,7 +2,6 @@
 pytest-homeassistant-custom-component==0.13.375
 aiofiles
 
-# Same versions as in package_constraints.txt of that Home Assistant release;
-# update them together with the line above.
-async-timeout==4.0.3  # imported by api.py
+# Same version as in package_constraints.txt of that Home Assistant release;
+# update it together with the line above.
 habluetooth==7.1.2  # patched by the test fixtures

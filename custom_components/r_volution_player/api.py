@@ -1,11 +1,12 @@
 """API class for communication with the R Volution Player via HTTP."""
 
+import asyncio
 import logging
 from collections.abc import Callable
+from http import HTTPStatus
 from typing import Any
 
 import aiohttp
-import async_timeout
 from yarl import URL
 
 from .const import (
@@ -37,7 +38,7 @@ class RVolutionPlayerClient:
         """Asynchronously retrieves the player status from the remote server."""
 
         try:
-            async with async_timeout.timeout(10), aiohttp.ClientSession() as session:
+            async with asyncio.timeout(10), aiohttp.ClientSession() as session:
                 response = await session.get(
                     f"{self._base_url}",
                     params={"cmd": "status", "result_syntax": "json"},
@@ -48,66 +49,6 @@ class RVolutionPlayerClient:
         except (TimeoutError, aiohttp.ClientError) as err:
             _LOGGER.info("Error retrieving player status: %s", err)
             return {}
-
-    async def async_product_name(self) -> str:
-        """Asynchronously retrieves the product name of the player.
-
-        Returns:
-            str: The product name of the player.
-
-        """
-        if self._data is None:
-            await self.async_update_status()
-
-        return self._data["product_name"]
-
-    async def async_android_app_active(self) -> str:
-        """Asynchronously retrieves the product name of the player.
-
-        Returns:
-            str: The product name of the player.
-
-        """
-        if self._data is None:
-            await self.async_update_status()
-
-        return self._data["android_app_active"] == "1"
-
-    async def async_get_serial_number(self) -> str:
-        """Asynchronously retrieves the serial number of the player.
-
-        Returns:
-            str: The serial number of the player.
-
-        """
-        if self._data is None:
-            await self.async_update_status()
-
-        return self._data["serial_number"]
-
-    async def async_get_firmware_version(self) -> str:
-        """Asynchronously retrieves the firmware version of the player.
-
-        Returns:
-            str: The firmware version of the player.
-
-        """
-        if self._data is None:
-            await self.async_update_status()
-
-        return self._data["firmware_version"]
-
-    async def async_get_product_id(self) -> str | None:
-        """Asynchronously retrieves the product ID of the player.
-
-        Returns:
-            str: The product ID of the player.
-
-        """
-        if self._data is None:
-            await self.async_update_status()
-
-        return self._data.get("product_id", None)
 
     async def async_play(self) -> bool:
         """Start playback."""
@@ -144,7 +85,7 @@ class RVolutionPlayerClient:
     async def async_set_volume(self, volume: int) -> bool:
         """Set the volume to a specific level (0-100)."""
         try:
-            async with async_timeout.timeout(10), aiohttp.ClientSession() as session:
+            async with asyncio.timeout(10), aiohttp.ClientSession() as session:
                 url = self._base_url
                 query_params = {
                     "cmd": "set_playback_state",
@@ -166,7 +107,7 @@ class RVolutionPlayerClient:
     async def async_seek(self, position: int) -> bool:
         """Seek to a specific position in seconds."""
         try:
-            async with async_timeout.timeout(10), aiohttp.ClientSession() as session:
+            async with asyncio.timeout(10), aiohttp.ClientSession() as session:
                 url = self._base_url
                 query_params = {
                     "cmd": "set_playback_state",
@@ -202,7 +143,7 @@ class RVolutionPlayerClient:
     ) -> bool:
         """Send a command to the player."""
         try:
-            async with async_timeout.timeout(10), aiohttp.ClientSession() as session:
+            async with asyncio.timeout(10), aiohttp.ClientSession() as session:
                 url = self._base_url
                 query_params = {"cmd": "ir_code", "result_syntax": "json"}
                 query_params["ir_code"] = IR_CODES.get(command, command)
@@ -224,7 +165,7 @@ class RVolutionPlayerClient:
     async def async_select_audio_track(self, track_id: str) -> bool:
         """Select a specific audio track by ID."""
         try:
-            async with async_timeout.timeout(10), aiohttp.ClientSession() as session:
+            async with asyncio.timeout(10), aiohttp.ClientSession() as session:
                 url = self._base_url
                 query_params = {
                     "cmd": "set_playback_state",
@@ -246,7 +187,7 @@ class RVolutionPlayerClient:
     async def async_select_subtitle_track(self, track_id: str) -> bool:
         """Select a specific subtitle track by ID."""
         try:
-            async with async_timeout.timeout(10), aiohttp.ClientSession() as session:
+            async with asyncio.timeout(10), aiohttp.ClientSession() as session:
                 url = self._base_url
                 query_params = {
                     "cmd": "set_playback_state",
@@ -270,7 +211,7 @@ class RVolutionPlayerClient:
     ) -> bool:  # Korrigiert: "speed" statt "spped"
         """Set playback speed."""
         try:
-            async with async_timeout.timeout(10), aiohttp.ClientSession() as session:
+            async with asyncio.timeout(10), aiohttp.ClientSession() as session:
                 url = self._base_url
                 query_params = {
                     "cmd": "set_playback_state",
@@ -366,6 +307,10 @@ class RVolutionCollectionClient:
             self.handle_error(err)
             raise CollectionCertificateError from err
 
+        # An outage, not rejected credentials: let the caller try again later.
+        if response.status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+            response.raise_for_status()
+
         result = await response.json()
         self._auth_key = result.get("Key", None)
         if not self._auth_key:
@@ -405,7 +350,7 @@ class RVolutionCollectionClient:
         while modules is None and count < MAX_COLLECTION_MODULES_RETRIES:
             try:
                 count += 1
-                with async_timeout.timeout(30):
+                async with asyncio.timeout(30):
                     response = await session.post(
                         self._url("Modules"),
                         json={
@@ -449,7 +394,7 @@ class RVolutionCollectionClient:
 
         session = await self.async_get_session()
         try:
-            with async_timeout.timeout(10):
+            async with asyncio.timeout(10):
                 response = await session.post(
                     self._url("Menu"),
                     json={
@@ -478,7 +423,7 @@ class RVolutionCollectionClient:
 
         session = await self.async_get_session()
         try:
-            with async_timeout.timeout(10):
+            async with asyncio.timeout(10):
                 response = await session.post(
                     self._url("Menu"),
                     json={
@@ -506,7 +451,7 @@ class RVolutionCollectionClient:
 
         session = await self.async_get_session()
         try:
-            with async_timeout.timeout(10):
+            async with asyncio.timeout(10):
                 response = await session.post(
                     self._url("Menu"),
                     json={
@@ -555,7 +500,7 @@ class RVolutionCollectionClient:
             raise RuntimeError("Base URL is not set.")
 
         try:
-            with async_timeout.timeout(10):
+            async with asyncio.timeout(10):
                 response = await session.get(
                     f"{self._base_url}/api/Collection",
                     params={
@@ -602,7 +547,7 @@ class RVideoClient:
         """Check if the R Volution Collection API is reachable."""
         try:
             async with (
-                async_timeout.timeout(2),
+                asyncio.timeout(2),
                 await self.async_get_session() as session,
             ):
                 response = await session.get(
@@ -627,7 +572,7 @@ class RVideoClient:
 
         try:
             async with (
-                async_timeout.timeout(5),
+                asyncio.timeout(5),
                 await self.async_get_session() as session,
             ):
                 resp = await session.post(
@@ -653,7 +598,7 @@ class RVideoClient:
         """Get the last media info from the R Video API."""
         try:
             async with (
-                async_timeout.timeout(10),
+                asyncio.timeout(10),
                 await self.async_get_session() as session,
             ):
                 resp = await session.get("/LastMedia", verify_ssl=False)

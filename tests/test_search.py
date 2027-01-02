@@ -187,6 +187,7 @@ async def test_request_failed(
     ("kind", "media_id", "error"),
     [
         ("music", "a/b/c", "unsupported_media_type"),
+        ("channels", "non/sense", "unknown_media"),
         ("channels", "Other/col1/a", "unknown_media"),
         ("genre", "Category/other/a", "collection_not_found"),
     ],

@@ -23,7 +23,6 @@ from .common import (
     IDLE_STATUS,
     MEDIA_ID,
     MOVIE,
-    PLAYER_URL,
     RVIDEO_URL,
     FakeHttp,
     FakePlayer,
@@ -75,29 +74,6 @@ async def test_status_invalid_json(
     player.status = raw_reply(b"{broken", "application/json")
     with pytest.raises(json.JSONDecodeError):
         await client.async_update_status()
-
-
-@pytest.mark.parametrize(
-    ("method", "expected"),
-    [
-        ("async_product_name", "Test Player"),
-        ("async_android_app_active", False),
-        ("async_get_serial_number", IDLE_STATUS["serial_number"]),
-        ("async_get_firmware_version", "1.2.3"),
-        ("async_get_product_id", "rvr008"),
-    ],
-)
-async def test_status_fields(
-    client: RVolutionPlayerClient,
-    http: FakeHttp,
-    player: FakePlayer,
-    method: str,
-    expected,
-) -> None:
-    """Single fields fetch the status once and then reuse it."""
-    assert await getattr(client, method)() == expected
-    assert await getattr(client, method)() == expected
-    assert len(http.requests(PLAYER_URL)) == 1
 
 
 def ir(name: str) -> dict[str, str]:
@@ -261,6 +237,16 @@ async def test_auth_error(
     cloud.on("POST", AUTH_URL, error)
     with pytest.raises((TimeoutError, aiohttp.ClientError)):
         await collection.async_auth()
+
+
+async def test_auth_server_error(
+    collection: RVolutionCollectionClient, cloud: FakeHttp
+) -> None:
+    """A server error is an outage, a client error a rejected login."""
+    cloud.on("POST", AUTH_URL, reply({"Message": "x"}, 503), reply({"Message": "x"}, 401))
+    with pytest.raises(aiohttp.ClientResponseError):
+        await collection.async_auth()
+    assert await collection.async_auth() is None
 
 
 @pytest.mark.parametrize("error", HTTP_ERRORS)
@@ -496,24 +482,3 @@ async def test_media_info(
     """The last media is returned, or nothing after an error."""
     http.on("GET", f"{RVIDEO_URL}/LastMedia", answer)
     assert await rvideo.async_get_media_info() == expected
-
-
-# ---- Known bugs ----
-
-
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="Known bug: no status stored")
-@pytest.mark.parametrize(
-    "method",
-    [
-        "async_product_name",
-        "async_android_app_active",
-        "async_get_serial_number",
-        "async_get_firmware_version",
-    ],
-)
-async def test_status_fields_unreachable(
-    client: RVolutionPlayerClient, player: FakePlayer, method: str
-) -> None:
-    """Single fields should not crash if the player is unreachable."""
-    player.status = TimeoutError()
-    await getattr(client, method)()

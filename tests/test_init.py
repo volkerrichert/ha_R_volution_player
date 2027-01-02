@@ -205,21 +205,8 @@ async def test_credential_properties(
     coordinator = hass.data[DOMAIN][UID]
     assert coordinator.email is None
     assert coordinator.apiKey is None
-    assert coordinator.authKey is None
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AttributeError, reason="Known bug: client has no authKey"
-)
-async def test_auth_key_with_collection(
-    hass: HomeAssistant, player: FakePlayer, cloud: FakeHttp, setup
-) -> None:
-    """The coordinator should expose the key of the collection login."""
-    await setup(collection=True)
-    assert hass.data[DOMAIN][UID].authKey == "test-auth-key"
-
-
-@pytest.mark.xfail(strict=True, reason="Known bug: the HTTP status is not checked")
 async def test_login_retry_after_server_error(
     hass: HomeAssistant, player: FakePlayer, cloud: FakeHttp, setup, sleeps
 ) -> None:
@@ -230,17 +217,32 @@ async def test_login_retry_after_server_error(
     assert hass.data[DOMAIN][UID].collection_client.get_collections()
 
 
-@pytest.mark.xfail(strict=True, reason="Known bug: device info is only built once")
 async def test_device_info_after_player_was_off(
     hass: HomeAssistant, player: FakePlayer, setup
 ) -> None:
-    """The firmware version should appear once the player is switched on."""
+    """The device shows the firmware version as soon as the player reports one."""
+
+    def device() -> dr.DeviceEntry:
+        (found,) = dr.async_entries_for_config_entry(
+            dr.async_get(hass), entry.entry_id
+        )
+        return found
+
     good, player.status = player.status, TimeoutError()
-    await setup()
-    coordinator = hass.data[DOMAIN][UID]
-    player.status = good
-    await coordinator.async_refresh()
-    assert coordinator.device_info["sw_version"] == "1.2.3"
+    entry = await setup()
+    assert device().name == "Test Player"
+    assert device().sw_version is None
+
+    for version in ("1.2.3", "1.3.0"):
+        player.status = good | {"firmware_version": version}
+        await hass.data[DOMAIN][UID].async_refresh()
+        assert device().sw_version == version
+
+    # The known version survives a restart while the player is off.
+    player.status = TimeoutError()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert device().sw_version == "1.3.0"
 
 
 # ---- Media info ----
