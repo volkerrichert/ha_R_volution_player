@@ -518,6 +518,10 @@ class RVolutionCollectionClient:
                 _LOGGER.error("Error retrieving collection: %s", err)
             return {}
 
+class VideoRejectedError(ValueError):
+    """R_Video answered, but refused to start the media."""
+
+
 class RVideoClient:
     """Class for communication with the R Volution Video API."""
 
@@ -580,8 +584,11 @@ class RVideoClient:
                 )
                 result = await resp.json(content_type=None)
                 if result.get("ErrorCode") != "None":
-                    raise ValueError(
-                        f"Error starting video client: {result.get('ErrorMessage', 'Unknown error')}"
+                    # R_Video does not always explain the error code.
+                    reason = (result.get("ErrorCode"), result.get("ErrorMessage"))
+                    raise VideoRejectedError(
+                        ": ".join(str(part) for part in reason if part)
+                        or "no error code"
                     )
 
         except (TimeoutError) as err:

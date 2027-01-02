@@ -39,6 +39,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
+from .api import VideoRejectedError
 from .const import AFTER_REQUEST_SLEEP, DOMAIN, DEFAULT_COLLECTION_MENU
 from .coordinator import RVolutionCoordinator
 from .tracks import AUDIO, get_tracks, selected_track
@@ -893,13 +894,22 @@ class RVolutionPlayer(CoordinatorEntity, MediaPlayerEntity):
         _, _, mediaId = _split_media_id(media_id)
         if mediaId:
             self._attr_media_content_id = media_id
-            self.coordinator.expect_media(mediaId)
+            previous = self.coordinator.expect_media(mediaId)
             if self.coordinator.data.get("player_state", None) == PLAYER_STATE_FILE_PLAYBACK:
                 await self._api.async_stop()
                 await self._async_wait_for_playback_end()
             try:
                 await asyncio.sleep(DELAY_BEFORE_VIDEO_START)
                 await self._rvideo_client.async_start_video(mediaId)
+            except VideoRejectedError as err:
+                # A media started before may still begin, for example once the
+                # question on the screen whether to resume is answered.
+                self.coordinator.cancel_expected_media(previous)
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="start_video_rejected",
+                    translation_placeholders={"error": str(err)},
+                ) from err
             except ValueError as err:
                 self.coordinator.cancel_expected_media()
                 raise HomeAssistantError(

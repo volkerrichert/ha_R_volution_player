@@ -238,17 +238,25 @@ class RVolutionCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.media_pending = False
         return media_info
 
-    def cancel_expected_media(self) -> None:
-        """Stop waiting for a media that failed to start."""
-        self._expected_media_id = None
-        self.media_pending = False
+    def cancel_expected_media(
+        self, previous: tuple[str | None, float] = (None, 0.0)
+    ) -> None:
+        """Stop waiting for a media that failed to start.
 
-    def expect_media(self, media_id: str) -> None:
-        """Note the media that is about to be started."""
+        ``previous`` is what expect_media returned, to go on waiting for the
+        media started before.
+        """
+        self._expected_media_id, self._expected_media_until = previous
+        self.media_pending = self._expected_media_id is not None
+
+    def expect_media(self, media_id: str) -> tuple[str | None, float]:
+        """Note the media that is about to be started; return the previous one."""
+        previous = (self._expected_media_id, self._expected_media_until)
         self._expected_media_id = _normalize_media_id(media_id)
         self._expected_media_until = time.monotonic() + EXPECTED_MEDIA_TIMEOUT
         self.media_info = {}
         self.media_pending = True
+        return previous
 
     @property
     def device_info(self) -> DeviceInfo:

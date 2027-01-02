@@ -24,6 +24,7 @@ from .common import (
     API_URL,
     IDLE_STATUS,
     MEDIA_ID,
+    OTHER_MEDIA_ID,
     PLAYING_STATUS,
     RVIDEO_URL,
     UID,
@@ -316,7 +317,6 @@ async def test_play_media_current_does_not_stop(
 @pytest.mark.parametrize(
     "answer",
     [
-        {"ErrorCode": "X", "ErrorMessage": "No such media"},
         aiohttp.ClientConnectionError("refused"),
         raw_reply(b"{broken", "text/plain"),
     ],
@@ -331,6 +331,41 @@ async def test_play_media_error(
         await play(hass, entity)
     assert err.value.translation_key == "start_video_failed"
     assert not hass.data[DOMAIN][UID].media_pending
+
+
+async def test_play_media_rejected(
+    hass: HomeAssistant, player: FakePlayer, http: FakeHttp, load
+) -> None:
+    """A refused start is explained and no longer expected."""
+    http.on("POST", START_URL, {"ErrorCode": "X"})
+    entity = await load()
+    with pytest.raises(HomeAssistantError) as err:
+        await play(hass, entity)
+    assert err.value.translation_key == "start_video_rejected"
+    assert err.value.translation_placeholders == {"error": "X"}
+    assert not hass.data[DOMAIN][UID].media_pending
+
+
+async def test_play_media_rejected_while_pending(
+    hass: HomeAssistant, player: FakePlayer, http: FakeHttp, load
+) -> None:
+    """A refused second start does not end the wait for the first one.
+
+    The first one may still begin, for example once the question on the screen
+    whether to resume is answered.
+    """
+    http.on("POST", START_URL, {"ErrorCode": "None"}, {"ErrorCode": "X"})
+    entity = await load()
+    await play(hass, entity)
+    with pytest.raises(HomeAssistantError) as err:
+        await play(hass, entity, f"TVShowEpisode/col1/{OTHER_MEDIA_ID}")
+    assert err.value.translation_key == "start_video_rejected"
+    await refresh(hass)
+    assert hass.states.get(entity.entity_id).state == "buffering"
+
+    player.status = PLAYING_STATUS
+    await refresh(hass)
+    assert hass.states.get(entity.entity_id).state == "playing"
 
 
 async def test_play_media_timeout(
