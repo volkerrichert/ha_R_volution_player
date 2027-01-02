@@ -347,15 +347,16 @@ async def test_play_media_error(
 
 
 async def test_play_media_rejected(
-    hass: HomeAssistant, player: FakePlayer, http: FakeHttp, load
+    hass: HomeAssistant, player: FakePlayer, http: FakeHttp, load, caplog
 ) -> None:
-    """A refused start is explained and no longer expected."""
-    http.on("POST", START_URL, {"ErrorCode": "X"})
+    """A refused start is reported with its code; the details are logged."""
+    http.on("POST", START_URL, {"ErrorCode": "X", "ErrorMessage": "No such media"})
     entity = await load()
     with pytest.raises(HomeAssistantError) as err:
         await play(hass, entity)
-    assert err.value.translation_key == "start_video_rejected"
+    assert err.value.translation_key == "start_video_failed"
     assert err.value.translation_placeholders == {"error": "X"}
+    assert "No such media" in caplog.text
     assert not hass.data[DOMAIN][UID].media_pending
 
 
@@ -372,7 +373,7 @@ async def test_play_media_rejected_while_pending(
     await play(hass, entity)
     with pytest.raises(HomeAssistantError) as err:
         await play(hass, entity, f"TVShowEpisode/col1/{OTHER_MEDIA_ID}")
-    assert err.value.translation_key == "start_video_rejected"
+    assert err.value.translation_key == "start_video_failed"
     await refresh(hass)
     assert hass.states.get(entity.entity_id).state == "buffering"
 
