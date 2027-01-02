@@ -88,7 +88,8 @@ The integration creates these entities for each player:
 
 - **Media player:** play, pause, stop, next/previous, seek, volume, mute,
   sound mode selection, power off, and (with an R_volution account) media
-  browsing and playing from your collection.
+  browsing, searching and playing from your collection. The search looks for
+  titles in the opened folder; on the collection itself, it covers all titles.
 - **Remote:** sends remote control commands to the player (see below).
 - **Sensors:** title and synopsis of the current media.
 
